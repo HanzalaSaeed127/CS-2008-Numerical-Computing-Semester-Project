@@ -7,9 +7,11 @@ from modules.interpolation import lagrange, newton_divided_difference, cubic_spl
 from modules.integration import midpoint, trapezoidal, simpson, simpson_three_eighths, gaussian
 from modules.differentiation import finite_difference
 from modules.ode_solvers import solve_ode
-from modules.linear_algebra import gaussian_elimination, _lu, cholesky, iterative_solve
+from modules.linear_algebra import gaussian_elimination, _lu, lu_factor_pivoted, cholesky, iterative_solve
 from modules.approximation import gram_schmidt, qr, svd
 from modules.eigenvalues import power_iteration
+from modules.curve_fitting import fit_curve, evaluate_curve
+from modules.arithmetic_errors import floating_point_operation
 from modules.formatting import format_number
 
 
@@ -48,9 +50,47 @@ def test_linear_algebra_and_factorizations():
     assert A @ x == pytest.approx(b)
     L, U = _lu(A)
     assert L @ U == pytest.approx(A)
+    P, L, U = lu_factor_pivoted(np.array([[0., 2.], [1., 3.]]))
+    assert P @ np.array([[0., 2.], [1., 3.]]) == pytest.approx(L @ U)
+    with pytest.raises(ValueError):
+        lu_factor_pivoted(np.array([[0., 2.], [1., 3.]]), pivot=False)
     assert cholesky(np.array([[4., 1], [1, 3]])) @ cholesky(np.array([[4., 1], [1, 3]])).T == pytest.approx(np.array([[4., 1], [1, 3]]))
     x, _, converged = iterative_solve(np.array([[4., 1], [2, 3]]), np.array([1., 2]), "Jacobi")
     assert converged
+
+
+@pytest.mark.parametrize(
+    ("model", "parameters"),
+    [
+        ("Linear", [2, 1]),
+        ("Exponential", [2, 0.5]),
+        ("Logarithmic", [2, 1]),
+        ("Power", [2, 1.5]),
+    ],
+)
+def test_curve_fitting_models(model, parameters):
+    x = np.linspace(1, 5, 9)
+    y = evaluate_curve(model, x, parameters)
+    result = fit_curve(x, y, model)
+    assert result["parameters"] == pytest.approx(parameters, rel=1e-5)
+    assert evaluate_curve(model, x, result["parameters"]) == pytest.approx(y)
+    assert result["r_squared"] == pytest.approx(1)
+
+
+def test_curve_fitting_validation():
+    with pytest.raises(ValueError, match="positive x and y"):
+        fit_curve([-1, 1, 2], [1, 2, 4], "Power")
+
+
+def test_floating_point_arithmetic():
+    single = floating_point_operation(0.1, "+", 0.2, "single")
+    double = floating_point_operation(0.1, "+", 0.2, "double")
+    assert single["exact"] == "0.3"
+    assert single["approximate"] == pytest.approx(np.float32(0.1) + np.float32(0.2))
+    assert double["absolute_error"] is not None
+    assert single["relative_error"] > 0
+    with pytest.raises(ValueError, match="Division by zero"):
+        floating_point_operation(1, "/", 0)
 
 
 def test_approximation_and_eigen():

@@ -29,19 +29,39 @@ def gaussian_elimination(A, b, pivot=True):
     return x, M
 
 
-def lu_factor(A):
+def _factor_lu(A, pivot):
     A = np.asarray(A, dtype=float)
-    if A.ndim != 2 or A.shape[0] != A.shape[1]: raise ValueError("A must be square.")
-    return np.linalg.lu_factor(A) if hasattr(np.linalg, "lu_factor") else _lu(A)
+    if A.ndim != 2 or A.shape[0] != A.shape[1] or A.shape[0] == 0:
+        raise ValueError("A must be a non-empty square matrix.")
+    n = A.shape[0]
+    U, P, L = A.copy(), np.eye(n), np.eye(n)
+    for k in range(n):
+        if pivot:
+            row = k + np.argmax(np.abs(U[k:, k]))
+            if row != k:
+                U[[k, row]] = U[[row, k]]
+                P[[k, row]] = P[[row, k]]
+                if k:
+                    L[[k, row], :k] = L[[row, k], :k]
+        if abs(U[k, k]) < 1e-14:
+            raise ValueError("Matrix is singular or has a zero pivot.")
+        for i in range(k + 1, n):
+            L[i, k] = U[i, k] / U[k, k]
+            U[i, k:] -= L[i, k] * U[k, k:]
+    return P, L, U
+
+
+def lu_factor(A):
+    _, L, U = _factor_lu(A, pivot=False)
+    return L, U
+
+
+def lu_factor_pivoted(A, pivot=True):
+    return _factor_lu(A, pivot)
 
 
 def _lu(A):
-    n = len(A); L, U = np.eye(n), A.copy()
-    for k in range(n - 1):
-        if abs(U[k, k]) < 1e-14: raise ValueError("Zero pivot in LU factorization.")
-        for i in range(k + 1, n):
-            L[i, k] = U[i, k] / U[k, k]; U[i, k:] -= L[i, k] * U[k, k:]
-    return L, U
+    return lu_factor(A)
 
 
 def cholesky(A):

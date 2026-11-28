@@ -10,14 +10,15 @@ import sympy as sp
 from modules.expression_parser import ExpressionError, make_function, derivative
 from modules.roots import bisection, fixed_point, newton, secant
 from modules.interpolation import lagrange, newton_divided_difference, cubic_spline, polynomial_fit
+from modules.curve_fitting import fit_curve, evaluate_curve
 from modules.integration import midpoint, trapezoidal, simpson, simpson_three_eighths, gaussian, newton_cotes
 from modules.differentiation import finite_difference
 from modules.ode_solvers import solve_ode, solve_ode_scipy
-from modules.linear_algebra import gaussian_elimination, _lu, cholesky, iterative_solve, condition_number
+from modules.linear_algebra import gaussian_elimination, lu_factor_pivoted, cholesky, iterative_solve, condition_number
 from modules.approximation import least_squares, gram_schmidt, qr, svd
 from modules.optimization import bounded_minimize, multivariable_minimize, make_multivariable_function
 from modules.eigenvalues import power_iteration, inverse_power_iteration, eig
-from modules.arithmetic_errors import error_metrics, ieee754, machine_info, rounding_demo
+from modules.arithmetic_errors import error_metrics, floating_point_operation, ieee754, machine_info, rounding_demo
 from modules.formatting import format_number, format_dataframe, matrix_latex
 from ui.equation_editor import equation_editor
 from ui.data_tables import points_editor, matrix_editor, vector_editor
@@ -264,13 +265,13 @@ def render_root_comparison():
 st.sidebar.markdown("## NUMERICA")
 sections = {
     "Root finding": ["Bisection", "Newton–Raphson", "Secant", "Fixed-point"],
-    "Interpolation & fitting": ["Interpolation", "Polynomial fit"],
+    "Interpolation & fitting": ["Interpolation", "Polynomial fit", "Curve fitting"],
     "Integration": ["Midpoint", "Trapezoidal", "Simpson 1/3", "Simpson 3/8", "Newton–Cotes", "Gauss–Legendre"],
     "Differentiation & ODE": ["Finite differences", "ODE solvers"],
     "Linear algebra": ["Linear systems", "Factorizations", "Iterative solvers", "Condition number"],
     "Approximation": ["Least squares", "QR / Gram–Schmidt / SVD"],
     "Optimization & eigen": ["Optimization", "Eigenvalues"],
-    "Arithmetic": ["Error analysis", "Rounding & truncation", "IEEE 754"],
+    "Arithmetic": ["Computer arithmetic", "Error analysis", "Rounding & truncation", "IEEE 754"],
 }
 section_pages = {"Integration": "Numerical integration"}
 def sync_integration_method():
@@ -482,6 +483,24 @@ try:
                 plot_xy(grid, np.polyval(coeff, grid), "Polynomial approximation", scatter=(x, y))
             explanation("Polynomial fit", "Polynomial fitting methods are compared by their approximation residuals.")
 
+    elif page == "Curve fitting":
+        st.header(page)
+        default_points = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0], "y": [2.0, 3.0, 5.0, 8.0]})
+        x, y = points_editor(key="curve_fitting_points", default=default_points)
+        model = st.selectbox("Curve model", ["Linear", "Exponential", "Logarithmic", "Power"], key="curve_fitting_model")
+        if st.button("Fit curve", type="primary"):
+            result = fit_curve(x, y, model)
+            grid = np.linspace(min(x), max(x), 200)
+            st.write("Parameters (a, b)", result["parameters"])
+            st.metric("Residual norm", f"{np.linalg.norm(result['residuals']):.6g}")
+            st.metric("R²", "undefined for constant y data" if result["r_squared"] is None else f"{result['r_squared']:.6g}")
+            plot_xy(grid, evaluate_curve(model, grid, result["parameters"]), f"{model} curve fit", scatter=(x, y))
+        explanation(
+            "Curve fitting",
+            "Fit linear, exponential, logarithmic, or power models to measured data. "
+            "Unlike interpolation, a fitted curve does not need to pass through every data point.",
+        )
+
     elif page in {"Numerical integration", "Integration comparison"}:
         st.header(page)
         input_col, result_col = st.columns([1, 1.35], gap="large")
@@ -647,8 +666,12 @@ try:
                 solution, steps = gaussian_elimination(A, b, pivot); st.metric("Residual norm", f"{np.linalg.norm(A@solution-b):.3e}"); st.write("Solution", solution); st.dataframe(pd.DataFrame(steps))
         elif page == "Factorizations":
             method = st.selectbox("Factorization", ["LU", "Cholesky"], key="factorization_method")
+            pivot = st.checkbox("Use partial pivoting", True, key="lu_partial_pivot") if method == "LU" else False
             if st.button("Factor", type="primary"):
-                if method == "LU": L, U = _lu(A); st.write("L", L); st.write("U", U)
+                if method == "LU":
+                    P, L, U = lu_factor_pivoted(A, pivot)
+                    st.write("P", P); st.write("L", L); st.write("U", U)
+                    st.caption("With pivoting, P A = L U.")
                 else: st.write("L", cholesky(A))
         else:
             method = st.selectbox("Iterative method", ["Jacobi", "Gauss-Seidel"], key="iterative_method"); tol = st.number_input("Tolerance", value=1e-8, format="%.1e")
@@ -728,11 +751,38 @@ try:
                     st.warning("Not converged")
             else:
                 values, vectors = eig(A); st.write("Eigenvalues", values); st.write("Eigenvectors", vectors)
+    elif page == "Computer arithmetic":
+        st.header(page)
+        left, right = st.columns(2)
+        operand_a = left.number_input("First operand", value=0.1, format="%.10g")
+        operand_b = right.number_input("Second operand", value=0.2, format="%.10g")
+        operator = st.selectbox("Operation", ["+", "-", "*", "/"], key="arithmetic_operator")
+        precision = st.selectbox("Floating-point precision", ["single", "double"], key="arithmetic_precision")
+        if st.button("Compute", type="primary"):
+            result = floating_point_operation(operand_a, operator, operand_b, precision)
+            st.write("High-precision decimal result", result["exact"])
+            st.metric(f"{precision.title()}-precision result", format_number(result["approximate"], DISPLAY_DIGITS))
+            st.metric("Absolute error", "overflow" if result["absolute_error"] is None else f"{result['absolute_error']:.6g}")
+            st.metric("Relative error", "undefined" if result["relative_error"] is None else f"{result['relative_error']:.6g}")
+            st.json(ieee754(result["approximate"], precision))
+        explanation(
+            "Computer arithmetic",
+            "Compare a decimal reference result with the result rounded to IEEE-754 single or double precision. "
+            "Finite-precision arithmetic can introduce rounding error.",
+        )
     elif page == "Error analysis":
         st.header(page); exact = st.number_input("Exact value", value=1.0); approx = st.number_input("Approximation", value=.99)
         if st.button("Analyze", type="primary"):
-            metrics = error_metrics(exact, approx); st.metric("Absolute error", f"{metrics['absolute']:.4g}"); st.metric("Percentage error", "undefined (exact value is zero)" if metrics["percentage"] is None else f"{metrics['percentage']:.4g}%")
+            metrics = error_metrics(exact, approx)
+            st.metric("Absolute error", f"{metrics['absolute']:.4g}")
+            st.metric("Relative error", "undefined (exact value is zero)" if metrics["relative"] is None else f"{metrics['relative']:.4g}")
+            st.metric("Percentage error", "undefined (exact value is zero)" if metrics["percentage"] is None else f"{metrics['percentage']:.4g}%")
         st.write(machine_info())
+        explanation(
+            "Numerical error analysis",
+            "Absolute error measures the magnitude of the difference from an exact value. "
+            "Relative and percentage errors scale that difference by the magnitude of the exact value.",
+        )
     elif page == "Rounding & truncation":
         st.header(page); value = st.number_input("Value", value=3.1415926535, format="%.10f"); digits = st.number_input("Decimal places", min_value=0, max_value=12, value=3)
         if st.button("Compare", type="primary"):

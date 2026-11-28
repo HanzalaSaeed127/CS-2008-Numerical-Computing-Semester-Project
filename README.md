@@ -5,12 +5,12 @@ Numerica is a Streamlit calculator for numerical methods. It uses Python, NumPy,
 ## Features
 
 - Root finding: bisection, Newton-Raphson, secant, and fixed-point iteration.
-- Interpolation and polynomial fitting: Lagrange, Newton divided differences, cubic splines, and least-squares polynomial fits.
-- Integration: midpoint, trapezoidal, Simpson 1/3, and Gauss-Legendre quadrature.
+- Interpolation and fitting: Lagrange, Newton divided differences, cubic splines, polynomial approximation, and linear, exponential, logarithmic, and power curve fits.
+- Integration: midpoint, trapezoidal, Simpson 1/3 and 3/8, closed Newton-Cotes, and Gauss-Legendre quadrature.
 - Finite differences and Euler, Heun, RK2, and RK4 ODE solvers.
-- Linear systems, LU/Cholesky factorization, Jacobi and Gauss-Seidel iteration.
-- Least squares, QR, Gram-Schmidt, SVD, bounded optimization, and power iteration.
-- Error metrics and IEEE-754 single/double precision inspection.
+- Linear systems with partial pivoting, LU factorization with optional pivoting, Cholesky factorization, matrix conditioning, and Jacobi/Gauss-Seidel iteration.
+- Least squares, QR, Gram-Schmidt, SVD, bounded and multivariable optimization, and power/inverse-power eigenvalue and eigenvector approximation.
+- Single/double precision arithmetic demonstrations, error metrics, rounding/truncation, machine limits, and IEEE-754 representation inspection.
 - Natural equation entry with implicit multiplication (`2x`, `3(x+1)`), `^` powers,
   `ln`, live SymPy validation, and rendered LaTeX previews.
 - Editable point, matrix, and vector tables with validation and configurable

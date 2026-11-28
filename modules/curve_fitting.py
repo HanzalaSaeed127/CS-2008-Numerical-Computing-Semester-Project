@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import numpy as np
+from scipy.optimize import curve_fit
+
+
+_MODELS = {
+    "Linear": lambda x, a, b: a * x + b,
+    "Exponential": lambda x, a, b: a * np.exp(b * x),
+    "Logarithmic": lambda x, a, b: a * np.log(x) + b,
+    "Power": lambda x, a, b: a * np.power(x, b),
+}
+
+
+def evaluate_curve(model, x, parameters):
+    if model not in _MODELS:
+        raise ValueError(f"Unknown curve model: {model}.")
+    return _MODELS[model](np.asarray(x, dtype=float), *parameters)
+
+
+def fit_curve(x, y, model):
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or len(x) < 3:
+        raise ValueError("Curve fitting requires at least three matching one-dimensional data points.")
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(y)):
+        raise ValueError("Curve-fitting data must contain only finite numbers.")
+    if len(np.unique(x)) < 3:
+        raise ValueError("Curve fitting requires at least three distinct x values.")
+    if model not in _MODELS:
+        raise ValueError(f"Unknown curve model: {model}.")
+
+    if model == "Exponential":
+        if np.any(y <= 0):
+            raise ValueError("Exponential fitting requires positive y values.")
+        slope, intercept = np.polyfit(x, np.log(y), 1)
+        initial = (np.exp(intercept), slope)
+    elif model == "Logarithmic":
+        if np.any(x <= 0):
+            raise ValueError("Logarithmic fitting requires positive x values.")
+        initial = np.polyfit(np.log(x), y, 1)
+    elif model == "Power":
+        if np.any(x <= 0) or np.any(y <= 0):
+            raise ValueError("Power fitting requires positive x and y values.")
+        exponent, log_scale = np.polyfit(np.log(x), np.log(y), 1)
+        initial = (np.exp(log_scale), exponent)
+    else:
+        initial = np.polyfit(x, y, 1)
+
+    try:
+        parameters, _ = curve_fit(_MODELS[model], x, y, p0=initial, maxfev=20000)
+    except (RuntimeError, ValueError) as exc:
+        raise ValueError(f"{model} curve fitting failed: {exc}") from exc
+
+    fitted = evaluate_curve(model, x, parameters)
+    residuals = y - fitted
+    total_variation = np.sum((y - np.mean(y)) ** 2)
+    r_squared = None if total_variation == 0 else float(1 - np.sum(residuals**2) / total_variation)
+    return {
+        "parameters": parameters,
+        "fitted": fitted,
+        "residuals": residuals,
+        "r_squared": r_squared,
+    }
+

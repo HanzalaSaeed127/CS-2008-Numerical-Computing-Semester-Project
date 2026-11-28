@@ -1,4 +1,5 @@
 from __future__ import annotations
+from decimal import Decimal, localcontext
 import struct
 import numpy as np
 
@@ -7,6 +8,47 @@ def error_metrics(exact, approximate):
     absolute = abs(float(exact) - float(approximate))
     relative = absolute / abs(float(exact)) if exact != 0 else None
     return {"absolute": absolute, "relative": relative, "percentage": None if relative is None else relative * 100}
+
+
+def floating_point_operation(a, operator, b, precision="double"):
+    operations = {
+        "+": (lambda left, right: left + right, lambda left, right: left + right),
+        "-": (lambda left, right: left - right, lambda left, right: left - right),
+        "*": (lambda left, right: left * right, lambda left, right: left * right),
+        "/": (lambda left, right: left / right, lambda left, right: left / right),
+    }
+    if operator not in operations:
+        raise ValueError("Choose +, -, *, or /.")
+    if precision not in {"single", "double"}:
+        raise ValueError("Precision must be single or double.")
+    if not np.isfinite(a) or not np.isfinite(b):
+        raise ValueError("Operands must be finite numbers.")
+    if operator == "/" and b == 0:
+        raise ValueError("Division by zero is undefined.")
+
+    decimal_operation, float_operation = operations[operator]
+    with localcontext() as context:
+        context.prec = 80
+        exact = decimal_operation(Decimal(str(a)), Decimal(str(b)))
+
+    dtype = np.float32 if precision == "single" else np.float64
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        approximate = float(float_operation(dtype(a), dtype(b)))
+
+    if np.isfinite(approximate):
+        absolute_error = abs(Decimal(str(approximate)) - exact)
+        relative_error = absolute_error / abs(exact) if exact else None
+        absolute_error = float(absolute_error)
+        relative_error = None if relative_error is None else float(relative_error)
+    else:
+        absolute_error, relative_error = None, None
+
+    return {
+        "exact": str(exact),
+        "approximate": approximate,
+        "absolute_error": absolute_error,
+        "relative_error": relative_error,
+    }
 
 
 def ieee754(value, precision="double"):
