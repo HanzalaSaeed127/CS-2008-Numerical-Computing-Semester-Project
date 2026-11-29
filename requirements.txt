@@ -1,3 +1,4 @@
+# Streamlit is the UI; the remaining packages provide numerical, symbolic, and plotting support.
 streamlit>=1.38,<2
 numpy>=1.24
 scipy>=1.10

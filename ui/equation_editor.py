@@ -1,3 +1,4 @@
+"""Expression input widget with presets, validation, reset, and rendered preview."""
 from __future__ import annotations
 
 import streamlit as st
@@ -6,6 +7,7 @@ from modules.expression_parser import ExpressionError, parse_expression
 
 
 def equation_editor(label, default, variables=("x",), key="equation", examples=None):
+    """Show an editable expression, example/reset controls, validation, and LaTeX preview."""
     examples = examples or [default]
     state_key = f"{key}_value"
     if state_key not in st.session_state:

@@ -1,5 +1,6 @@
 name: Build portable Windows package
 
+# Tags build a release ZIP; manual runs can build the package for inspection.
 on:
   push:
     tags:
@@ -17,6 +18,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Build portable package
+        # The script assembles the embedded Python runtime and app dependencies.
         shell: pwsh
         run: .\build_portable.ps1
 

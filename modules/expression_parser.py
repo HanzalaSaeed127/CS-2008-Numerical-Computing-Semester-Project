@@ -15,12 +15,14 @@ class ExpressionError(ValueError):
     """Raised when a user expression cannot be evaluated safely."""
 
 
+# These are the only named functions/constants expression input may reference.
 _ALLOWED = {
     "sin": sp.sin, "cos": sp.cos, "tan": sp.tan, "asin": sp.asin,
     "acos": sp.acos, "atan": sp.atan, "exp": sp.exp, "log": sp.log,
     "sqrt": sp.sqrt, "abs": sp.Abs, "ln": sp.log, "pi": sp.pi, "e": sp.E, "E": sp.E,
 }
 _TRANSFORMATIONS = standard_transformations + (convert_xor, implicit_multiplication_application)
+# parse_expr receives no Python builtins; generated mathematical expressions use only these constructors.
 _SAFE_GLOBALS = {
     "__builtins__": {},
     "Symbol": sp.Symbol, "Integer": sp.Integer, "Float": sp.Float,
@@ -29,6 +31,7 @@ _SAFE_GLOBALS = {
 
 
 def parse_expression(expression: str, variables: tuple[str, ...] = ("x",)) -> sp.Expr:
+    """Parse allowed mathematical notation into a SymPy expression without Python evaluation."""
     if not expression or not expression.strip():
         raise ExpressionError("Enter a mathematical expression.")
     symbols = {name: sp.Symbol(name, real=True) for name in variables}
@@ -55,12 +58,15 @@ def parse_expression(expression: str, variables: tuple[str, ...] = ("x",)) -> sp
 
 
 def make_function(expression: str, variables: tuple[str, ...] = ("x",)) -> Callable:
+    """Compile a validated expression into a NumPy-aware callable with finite-value checks."""
     parsed = parse_expression(expression, variables)
     symbols = [sp.Symbol(name, real=True) for name in variables]
     fn = sp.lambdify(symbols, parsed, modules=["numpy"])
 
     def evaluate(*values):
+        """Evaluate input values while converting numerical domain failures to ExpressionError."""
         try:
+            # Convert divide-by-zero, overflow, and invalid floating-point operations to clear input errors.
             with np.errstate(all="raise"):
                 result = np.asarray(fn(*values), dtype=float)
         except (TypeError, ValueError, ZeroDivisionError, OverflowError, FloatingPointError) as exc:
@@ -73,6 +79,7 @@ def make_function(expression: str, variables: tuple[str, ...] = ("x",)) -> Calla
 
 
 def derivative(expression: str) -> Callable:
+    """Differentiate with SymPy first, then return the result as a numeric function."""
     x = sp.Symbol("x", real=True)
     parsed = parse_expression(expression)
     return make_function(str(sp.diff(parsed, x)))

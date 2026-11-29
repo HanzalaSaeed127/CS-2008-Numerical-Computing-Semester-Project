@@ -1,9 +1,11 @@
+"""Fit and evaluate linear, exponential, logarithmic, and power curve models."""
 from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import curve_fit
 
 
+# Each model uses parameters (a,b), with the equation interpreted below.
 _MODELS = {
     "Linear": lambda x, a, b: a * x + b,
     "Exponential": lambda x, a, b: a * np.exp(b * x),
@@ -13,6 +15,7 @@ _MODELS = {
 
 
 def evaluate_curve(model, x, parameters):
+    """Evaluate one supported model using its two fitted parameters."""
     if model not in _MODELS:
         raise ValueError(f"Unknown curve model: {model}.")
     x = np.asarray(x, dtype=float)
@@ -23,6 +26,7 @@ def evaluate_curve(model, x, parameters):
 
 
 def fit_curve(x, y, model):
+    """Fit model parameters on the original data scale and report residual diagnostics."""
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     if x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or len(x) < 3:
         raise ValueError("Curve fitting requires at least three matching one-dimensional data points.")
@@ -50,6 +54,7 @@ def fit_curve(x, y, model):
     else:
         initial = np.polyfit(x, y, 1)
 
+    # Transformed least squares gives curve_fit a useful initial parameter estimate.
     try:
         parameters, _ = curve_fit(_MODELS[model], x, y, p0=initial, maxfev=20000)
     except (RuntimeError, ValueError) as exc:

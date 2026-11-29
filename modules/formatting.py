@@ -6,6 +6,7 @@ import pandas as pd
 
 
 def format_number(value, precision=8, scientific=False):
+    """Format display text only; the numeric value used in calculations is unchanged."""
     if isinstance(value, (float, np.floating, int, np.integer)):
         value = float(value)
         if not np.isfinite(value):
@@ -19,6 +20,7 @@ def format_number(value, precision=8, scientific=False):
 
 
 def format_dataframe(frame, precision=8, scientific=False):
+    """Copy a result table and format numeric cells for readable display."""
     result = frame.copy()
     for column in result.columns:
         if pd.api.types.is_numeric_dtype(result[column]):
@@ -27,6 +29,7 @@ def format_dataframe(frame, precision=8, scientific=False):
 
 
 def matrix_latex(matrix, precision=8):
+    """Render a numeric vector or matrix as a LaTeX bmatrix."""
     rows = [
         " & ".join(format_number(value, precision) for value in row)
         for row in np.asarray(matrix)
@@ -35,11 +38,13 @@ def matrix_latex(matrix, precision=8):
 
 
 def final_answer_latex(quantity, value, precision=8, scientific=False):
+    """Build a compact approximate-equality statement for Streamlit's LaTeX renderer."""
     formatted = format_number(value, precision, scientific)
     return rf"{quantity} \approx {formatted}"
 
 
 def polynomial_latex(coefficients, variable="x", precision=8):
+    """Render NumPy's descending-power coefficients as a human-readable polynomial."""
     coeffs = np.asarray(coefficients, dtype=float).ravel()[::-1]
     terms = []
     for power, coefficient in enumerate(coeffs):

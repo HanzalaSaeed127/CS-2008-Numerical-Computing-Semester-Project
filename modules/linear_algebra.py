@@ -1,3 +1,4 @@
+"""Linear-system parsing, direct factorizations, substitution, and stationary iteration."""
 from __future__ import annotations
 import re
 import sympy as sp
@@ -13,6 +14,7 @@ _EQUATION_FUNCTIONS = {
 
 
 def validate_system(A, b):
+    """Convert Ax=b inputs to finite arrays and enforce square-system dimensions."""
     A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1] or b.shape != (A.shape[0],): raise ValueError("A must be square and b must match its rows.")
     if A.shape[0] == 0 or not np.all(np.isfinite(A)) or not np.all(np.isfinite(b)):
@@ -22,6 +24,7 @@ def validate_system(A, b):
 
 def parse_linear_system(equations: str) -> tuple[np.ndarray, np.ndarray, tuple[str, ...]]:
     """Convert one linear equation per line into coefficient matrix A and vector b."""
+    """Convert a line-separated linear system into its matrix, RHS, and variable names."""
     lines = [line.strip() for line in equations.splitlines() if line.strip()]
     if not lines:
         raise ValueError("Enter at least one equation.")
@@ -70,6 +73,7 @@ def parse_linear_system(equations: str) -> tuple[np.ndarray, np.ndarray, tuple[s
 
 
 def condition_number(A, norm=None):
+    """Return cond(A) in the requested norm; None selects the spectral 2-norm."""
     A = np.asarray(A, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1]:
         raise ValueError("A must be square.")
@@ -77,6 +81,7 @@ def condition_number(A, norm=None):
 
 
 def gaussian_elimination(A, b, pivot=True):
+    """Solve Ax=b and return the solution with the final augmented upper system."""
     solution, matrix, _, _ = gaussian_elimination_detailed(A, b, pivot)
     return solution, matrix
 
@@ -90,6 +95,7 @@ def gaussian_elimination_detailed(A, b, pivot=True, variables=None):
     row_operations = []
     for k in range(n - 1):
         if pivot:
+            # Move the largest available pivot into the current diagonal position.
             row = k + np.argmax(abs(M[k:, k])); M[[k, row]] = M[[row, k]]
             if row != k:
                 row_operations.append(f"Swap R{k + 1} and R{row + 1}.")
@@ -119,6 +125,7 @@ def gaussian_elimination_detailed(A, b, pivot=True, variables=None):
 
 
 def _factor_lu(A, pivot):
+    """Factor A as P A=L U; row swaps also update completed columns of L."""
     A = np.asarray(A, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1] or A.shape[0] == 0:
         raise ValueError("A must be a non-empty square matrix.")
@@ -131,6 +138,7 @@ def _factor_lu(A, pivot):
                 U[[k, row]] = U[[row, k]]
                 P[[k, row]] = P[[row, k]]
                 if k:
+                    # Previously computed multipliers follow their row during a pivot.
                     L[[k, row], :k] = L[[row, k], :k]
         if abs(U[k, k]) < 1e-14:
             raise ValueError("Matrix is singular or has a zero pivot.")
@@ -141,19 +149,23 @@ def _factor_lu(A, pivot):
 
 
 def lu_factor(A):
+    """Factor without row pivoting, returning L and U."""
     _, L, U = _factor_lu(A, pivot=False)
     return L, U
 
 
 def lu_factor_pivoted(A, pivot=True):
+    """Return P,L,U with the convention P@A=L@U."""
     return _factor_lu(A, pivot)
 
 
 def _lu(A):
+    """Backward-compatible unpivoted LU alias."""
     return lu_factor(A)
 
 
 def cholesky(A):
+    """Return the lower factor L such that A=L@L.T for SPD input."""
     A = np.asarray(A, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1] or A.shape[0] == 0:
         raise ValueError("Cholesky requires a non-empty square matrix.")
@@ -163,6 +175,7 @@ def cholesky(A):
 
 
 def _validate_triangular_system(matrix, rhs, lower):
+    """Validate dimensions, finiteness, triangular structure, and nonzero diagonal."""
     matrix, rhs = np.asarray(matrix, dtype=float), np.asarray(rhs, dtype=float)
     if (
         matrix.ndim != 2
@@ -183,6 +196,7 @@ def _validate_triangular_system(matrix, rhs, lower):
 
 
 def forward_substitution(lower, rhs):
+    """Solve a lower-triangular system from its first row to its last."""
     lower, rhs = _validate_triangular_system(lower, rhs, lower=True)
     solution = np.zeros_like(rhs)
     for row in range(len(rhs)):
@@ -191,6 +205,7 @@ def forward_substitution(lower, rhs):
 
 
 def back_substitution(upper, rhs):
+    """Solve an upper-triangular system from its last row to its first."""
     upper, rhs = _validate_triangular_system(upper, rhs, lower=False)
     solution = np.zeros_like(rhs)
     for row in range(len(rhs) - 1, -1, -1):
@@ -199,6 +214,7 @@ def back_substitution(upper, rhs):
 
 
 def solve_lu_factors(P, L, U, b):
+    """Apply Pb, then solve Ly=Pb and Ux=y for the P@A=L@U convention."""
     P, L, U, b = (
         np.asarray(value, dtype=float) for value in (P, L, U, b)
     )
@@ -219,6 +235,7 @@ def solve_lu_factors(P, L, U, b):
 
 
 def solve_cholesky_factors(L, b):
+    """Solve Ly=b followed by L.T x=y using a Cholesky factor."""
     L = np.asarray(L, dtype=float)
     b = np.asarray(b, dtype=float)
     if (
@@ -236,6 +253,7 @@ def solve_cholesky_factors(L, b):
 
 
 def iterative_solve(A, b, method="Jacobi", tol=1e-8, max_iter=500):
+    """Run Jacobi or Gauss-Seidel from zero and stop when ||Ax-b||₂ meets tol."""
     A, b = validate_system(A, b)
     if not np.isfinite(tol) or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
         raise ValueError("Tolerance and iteration limit must be positive.")
@@ -247,6 +265,7 @@ def iterative_solve(A, b, method="Jacobi", tol=1e-8, max_iter=500):
         if method == "Jacobi": new = (b - (A - np.diag(np.diag(A))) @ x) / np.diag(A)
         elif method == "Gauss-Seidel":
             new = x.copy()
+            # Components before j come from this iteration; later components stay old.
             for j in range(len(b)): new[j] = (b[j] - A[j, :j] @ new[:j] - A[j, j+1:] @ x[j+1:]) / A[j, j]
         else: raise ValueError("Unknown iterative method.")
         residual = np.linalg.norm(A @ new - b); history.append({"iteration": i, "residual": residual})

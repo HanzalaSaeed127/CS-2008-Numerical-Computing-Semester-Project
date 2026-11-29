@@ -1,3 +1,4 @@
+"""Root solvers return an estimate, residual, convergence flag, and iteration history."""
 from __future__ import annotations
 from dataclasses import dataclass
 from collections.abc import Callable
@@ -6,6 +7,8 @@ import numpy as np
 
 @dataclass
 class RootResult:
+    """Common result shape shared by all iterative root-finding methods."""
+
     root: float
     value: float
     iterations: list[dict]
@@ -14,10 +17,12 @@ class RootResult:
 
 
 def _result(root, fn, history, converged, message):
+    """Evaluate the residual once and build the public result object."""
     return RootResult(float(root), float(fn(root)), history, converged, message)
 
 
 def bisection(fn: Callable, a: float, b: float, tol=1e-8, max_iter=100) -> RootResult:
+    """Halve a sign-changing bracket until its bound or function residual meets tol."""
     a, b = float(a), float(b)
     if not np.isfinite([a, b, tol]).all() or not isinstance(max_iter, (int, np.integer)) or tol <= 0 or max_iter < 1 or a >= b:
         raise ValueError("Require a < b, positive tolerance, and a positive iteration limit.")
@@ -38,6 +43,7 @@ def bisection(fn: Callable, a: float, b: float, tol=1e-8, max_iter=100) -> RootR
 
 
 def newton(fn, x0, tol=1e-8, max_iter=100, derivative_fn=None) -> RootResult:
+    """Apply Newton's tangent-line update, using a centered derivative if none is given."""
     x0, tol = float(x0), float(tol)
     if not np.isfinite([x0, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
         raise ValueError("Tolerance and iteration limit must be positive.")
@@ -57,6 +63,7 @@ def newton(fn, x0, tol=1e-8, max_iter=100, derivative_fn=None) -> RootResult:
 
 
 def secant(fn, x0, x1, tol=1e-8, max_iter=100) -> RootResult:
+    """Approximate the derivative from the latest two points and iterate the secant update."""
     x0, x1, tol = float(x0), float(x1), float(tol)
     if not np.isfinite([x0, x1, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
         raise ValueError("Tolerance and iteration limit must be positive.")
@@ -72,6 +79,7 @@ def secant(fn, x0, x1, tol=1e-8, max_iter=100) -> RootResult:
 
 
 def fixed_point(g, x0, tol=1e-8, max_iter=100, fn=None) -> RootResult:
+    """Iterate x_next=g(x); fn optionally supplies the original equation's residual."""
     x0, tol = float(x0), float(tol)
     if not np.isfinite([x0, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
         raise ValueError("Tolerance and iteration limit must be positive.")

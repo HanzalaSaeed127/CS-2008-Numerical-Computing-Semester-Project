@@ -2,6 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
+            // Start the Streamlit app through VS Code's Python debugger.
             "name": "Run Numerica (Streamlit)",
             "type": "debugpy",
             "request": "launch",

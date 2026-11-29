@@ -1,8 +1,10 @@
+"""Power, shifted inverse-power, and direct eigenvalue calculations."""
 from __future__ import annotations
 import numpy as np
 
 
 def power_iteration(A, x0=None, tol=1e-8, max_iter=500):
+    """Estimate the dominant-magnitude eigenpair by repeated matrix-vector products."""
     A = np.asarray(A, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1]: raise ValueError("A must be square.")
     if A.shape[0] == 0 or not np.all(np.isfinite(A)):
@@ -26,6 +28,7 @@ def power_iteration(A, x0=None, tol=1e-8, max_iter=500):
             return 0.0, x, history, True
         next_x = y / y_norm
         eigenvalue = float(next_x @ A @ next_x)
+        # Eigenvectors v and -v are equivalent, so compare both orientations.
         error = min(np.linalg.norm(next_x - x), np.linalg.norm(next_x + x))
         history.append({
             "iteration": i,
@@ -40,10 +43,13 @@ def power_iteration(A, x0=None, tol=1e-8, max_iter=500):
     return eigenvalue, x, history, False
 
 
-def eig(A): return np.linalg.eig(np.asarray(A, dtype=float))
+def eig(A):
+    """Return all eigenvalues and eigenvectors from NumPy's direct solver."""
+    return np.linalg.eig(np.asarray(A, dtype=float))
 
 
 def inverse_power_iteration(A, x0=None, shift=0.0, tol=1e-8, max_iter=500):
+    """Solve shifted systems to target eigenvalues near shift without forming an inverse."""
     A = np.asarray(A, dtype=float)
     if A.ndim != 2 or A.shape[0] != A.shape[1]:
         raise ValueError("A must be square.")

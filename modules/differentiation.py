@@ -1,7 +1,9 @@
+"""Finite-difference estimates for first and second derivatives."""
 import numpy as np
 
 
 def finite_difference(fn, x, h, scheme="central"):
+    """Evaluate the explicitly selected stencil without substituting another scheme."""
     x, h = float(x), float(h)
     if not np.isfinite([x, h]).all() or h <= 0:
         raise ValueError("Point and step size must be finite and step size positive.")

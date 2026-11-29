@@ -1,3 +1,5 @@
+# Build a self-contained Windows ZIP; it downloads the embedded interpreter and
+# installs the same dependencies listed in requirements.txt before packaging.
 param(
     [string]$PythonVersion = "3.12.10",
     [string]$OutputDirectory = "dist"
@@ -15,6 +17,7 @@ $pythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVer
 $getPipUrl = "https://bootstrap.pypa.io/get-pip.py"
 
 function Download-File([string]$Url, [string]$Destination) {
+    # Fail clearly if the download command cannot retrieve a required build input.
     & curl.exe -L --fail --retry 3 --retry-delay 2 --output $Destination $Url
     if ($LASTEXITCODE -ne 0) {
         throw "Download failed: $Url"
@@ -22,6 +25,7 @@ function Download-File([string]$Url, [string]$Destination) {
 }
 
 if (Test-Path $packageRoot) {
+    # Replace only the named build output directory, never the project itself.
     Remove-Item $packageRoot -Recurse -Force
 }
 New-Item -ItemType Directory -Path $stagingRoot | Out-Null
@@ -51,6 +55,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $excluded = @(".git", ".venv", "__pycache__", ".pytest_cache", "dist", "PROJECT_GUIDE.pdf")
+# Copy source and launch assets, but leave repository state and local caches behind.
 Get-ChildItem $projectRoot -Force | Where-Object {
     $excluded -notcontains $_.Name -and $_.Name -ne ".gitignore"
 } | ForEach-Object {

@@ -2,6 +2,7 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
+			// Run Numerica as a process using the project's local environment.
 			"label": "Run Numerica",
 			"type": "process",
 			"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
@@ -18,6 +19,7 @@
 			"problemMatcher": []
 		},
 		{
+			// Keep Streamlit running in the terminal for interactive development.
 			"label": "Run Streamlit app",
 			"type": "shell",
 			"command": ".\\.venv\\Scripts\\python.exe -m streamlit run app.py",

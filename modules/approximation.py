@@ -1,7 +1,9 @@
+"""Least-squares coefficients and matrix factorizations used for approximation."""
 import numpy as np
 
 
 def least_squares(A, b):
+    """Solve the over/underdetermined least-squares problem with NumPy's stable solver."""
     A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
     if A.ndim != 2 or b.shape != (A.shape[0],): raise ValueError("A and b dimensions do not match.")
     if not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)) or not np.all(np.isfinite(b)):
@@ -11,6 +13,7 @@ def least_squares(A, b):
 
 
 def solve_least_squares(A, b, method="Least squares"):
+    """Solve Ax≈b by the selected approach and return coefficients, rank, and factors."""
     A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
     if A.ndim != 2 or b.shape != (A.shape[0],):
         raise ValueError("A must be a matrix and b must contain one value per row of A.")
@@ -32,6 +35,7 @@ def solve_least_squares(A, b, method="Least squares"):
         return x, int(np.linalg.matrix_rank(A)), {"Q": q, "R": r}
     if method == "SVD":
         u, singular_values, vh = svd(A)
+        # Ignore singular values at floating-point scale when forming the pseudoinverse.
         tolerance = (
             max(A.shape) * np.finfo(float).eps * singular_values[0]
             if singular_values.size else 0.0
@@ -49,6 +53,7 @@ def solve_least_squares(A, b, method="Least squares"):
 
 
 def gram_schmidt(A):
+    """Build an orthonormal column basis and upper-triangular R by classical projection."""
     A = np.asarray(A, dtype=float); Q = np.zeros_like(A); R = np.zeros((A.shape[1], A.shape[1]))
     for j in range(A.shape[1]):
         v = A[:, j].copy()
@@ -59,8 +64,12 @@ def gram_schmidt(A):
     return Q, R
 
 
-def qr(A): return np.linalg.qr(np.asarray(A, dtype=float), mode="reduced")
+def qr(A):
+    """Return reduced QR factors, preserving dimensions for rectangular matrices."""
+    return np.linalg.qr(np.asarray(A, dtype=float), mode="reduced")
 
 
-def svd(A): return np.linalg.svd(np.asarray(A, dtype=float), full_matrices=False)
+def svd(A):
+    """Return compact SVD factors U, singular values, and V-transpose."""
+    return np.linalg.svd(np.asarray(A, dtype=float), full_matrices=False)
 

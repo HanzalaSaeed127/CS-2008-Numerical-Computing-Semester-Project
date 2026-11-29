@@ -1,3 +1,4 @@
+"""Numerica's Streamlit interface: shared widgets, page routing, and result views."""
 from __future__ import annotations
 
 import numpy as np
@@ -43,6 +44,7 @@ from ui.data_tables import points_editor, matrix_editor, vector_editor
 
 st.set_page_config(page_title="Numerica", page_icon="∑", layout="wide", initial_sidebar_state="expanded")
 st.markdown("""<style>
+/* Keep the navy-and-turquoise theme readable while reducing motion when requested. */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @keyframes ambient-glow { 0%, 100% { opacity:.55; transform:scale(1); } 50% { opacity:.8; transform:scale(1.08); } }
 @keyframes reveal-on-scroll { from { opacity:0; transform:translateY(16px) scale(.985); } to { opacity:1; transform:translateY(0) scale(1); } }
@@ -88,6 +90,7 @@ precision_mode = st.sidebar.selectbox("Display precision", list(DISPLAY_PRECISIO
 DISPLAY_DIGITS = DISPLAY_PRECISION[precision_mode]
 
 def parse_numbers(text, name="values"):
+    """Parse comma/semicolon-separated numeric values for point and evaluation inputs."""
     try:
         values = [float(v.strip()) for v in text.replace(";", ",").split(",") if v.strip()]
     except ValueError as exc:
@@ -96,6 +99,7 @@ def parse_numbers(text, name="values"):
     return np.array(values)
 
 def parse_matrix(text):
+    """Parse a text matrix with one comma-separated row per line."""
     try:
         rows = [[float(v.strip()) for v in row.split(",")] for row in text.strip().splitlines() if row.strip()]
     except ValueError as exc:
@@ -104,6 +108,7 @@ def parse_matrix(text):
     return np.array(rows, dtype=float)
 
 def system_variable_names(size):
+    """Give matrix columns readable variable names for displayed linear systems."""
     common_names = ("x", "y", "z")
     return tuple(
         common_names[index] if index < len(common_names) else f"x{index + 1}"
@@ -112,6 +117,7 @@ def system_variable_names(size):
 
 
 def linear_system_input(page, default_matrix, default_rhs, default_equations, include_rhs=True):
+    """Offer equation or matrix entry and return A, b, and the unknown names."""
     input_mode = st.radio(
         "How would you like to enter the system?",
         ["Equations", "Matrices"],
@@ -166,9 +172,11 @@ def linear_system_input(page, default_matrix, default_rhs, default_equations, in
 
 
 def show_error(exc):
+    """Present expected input/calculation errors without a success-shaped fallback."""
     st.error(str(exc))
 
 def plot_xy(x, y, title, xlabel="x", ylabel="y", scatter=None):
+    """Render a shared interactive plot, optionally overlaying input or comparison points."""
     x, y = np.asarray(x), np.asarray(y)
     figure = themed_plot(x, y, title, xlabel, ylabel, scatter)
     st.plotly_chart(figure, width="stretch", config={"displaylogo": False})
@@ -177,6 +185,7 @@ def themed_plot(
     x, y, title, xlabel="x", ylabel="y", scatter=None, marker_labels=None,
     x_range=None, y_range=None, animation_duration_ms=1000,
 ):
+    """Build the app's animated Plotly line chart with optional highlighted points."""
     x, y = np.asarray(x), np.asarray(y)
     figure = go.Figure()
     figure.add_trace(go.Scatter(x=[], y=[], mode="lines", name="Computed", line={"color": "#5de5cb", "width": 3}))
@@ -185,6 +194,7 @@ def themed_plot(
                                     text=marker_labels, textposition="top center",
                                     name="Roots" if marker_labels else "Data",
                                     marker={"color": "#ffb86b", "size": 10}))
+    # Animate progressively longer prefixes instead of recalculating the curve.
     frame_indices = np.unique(np.linspace(2, len(x), 31, dtype=int))
     frames = [
         go.Frame(
@@ -224,6 +234,7 @@ def themed_plot(
     return figure
 
 def root_convergence_plot(histories):
+    """Compare iteration histories while retaining each method's own error metric."""
     figure = go.Figure()
     colors = ["#5de5cb", "#ffb86b"]
     for index, (method, history) in enumerate(histories):
@@ -248,16 +259,19 @@ def root_convergence_plot(histories):
     return figure
 
 def result_table(rows):
+    """Show a precision-formatted table and let the reader download the same rows as CSV."""
     frame = pd.DataFrame(rows)
     display = format_dataframe(frame, DISPLAY_DIGITS, precision_mode == "Scientific")
     st.dataframe(display, width="stretch", height=min(260, 38 + len(display) * 35), hide_index=True)
     st.download_button("Download CSV", display.to_csv(index=False), "numerica-results.csv", "text/csv")
 
 def explanation(title, body):
+    """Place method background information in a collapsible panel."""
     with st.expander(f"About {title}"):
         st.markdown(body)
 
 def comparison_button(key):
+    """Keep a comparison panel open or closed across Streamlit reruns."""
     state_key = f"show_{key}_comparison"
     if state_key not in st.session_state:
         st.session_state[state_key] = False
@@ -272,6 +286,7 @@ def comparison_button(key):
     return True
 
 def solve_root_method(method_name, fn, expression, lo, hi, tolerance, max_iter, fixed_expression=None):
+    """Run one root solver using shared comparison settings and explicit fixed-point g(x)."""
     if method_name == "Bisection":
         return bisection(fn, lo, hi, tolerance, max_iter)
     if method_name == "Newton–Raphson":
@@ -284,6 +299,7 @@ def solve_root_method(method_name, fn, expression, lo, hi, tolerance, max_iter, 
     return fixed_point(fixed_fn, (lo + hi) / 2, tolerance, max_iter, fn)
 
 def render_root_comparison():
+    """Render the inline root-method comparison controls and their computed results."""
     if "show_root_comparison" not in st.session_state:
         st.session_state.show_root_comparison = False
     if not st.session_state.show_root_comparison:
@@ -351,6 +367,7 @@ def render_root_comparison():
             )
             st.caption("Each line shows how the method's error changes over its iterations. Lower values indicate a closer approximation.")
 
+# Each sidebar section maps a display label to a calculator page or selectable variant.
 st.sidebar.markdown("## NUMERICA")
 sections = {
     "Root finding": ["Bisection", "Newton–Raphson", "Secant", "Fixed-point"],
@@ -364,9 +381,11 @@ sections = {
 }
 section_pages = {"Integration": "Numerical integration"}
 def sync_integration_method():
+    """Keep the integration selector and its parent category in sync."""
     st.session_state.method_Integration = st.session_state.integration_method
 
 def select_section_method(section):
+    """Update the active page and category when a sidebar method is selected."""
     selected = st.session_state[f"method_{section}"]
     if selected == "Choose method...":
         return
@@ -417,7 +436,9 @@ st.sidebar.markdown("---")
 st.markdown('<div class="hero"><h1>Numerica</h1></div>', unsafe_allow_html=True)
 
 try:
+    # Every branch below renders one calculator page; numerical work stays in modules/.
     if page == "Graph Setting":
+        # This page plots only after explicit user action so expression errors stay visible.
         st.header("Graph Setting")
         st.caption("Configure the graph view, then press Plot. The curve stays hidden until you press Draw.")
         expression, parsed = equation_editor("f(x)", "sin(x) * exp(-x/4)", key="graphing_f",
@@ -449,6 +470,7 @@ try:
         explanation("Graph Setting", "Set a wider x range or choose a manual y range to avoid excessive zoom. Plotly's interactive zoom remains available after drawing.")
 
     elif page == "Method comparison":
+        # Shared settings let users compare different root algorithms on one equation.
         st.header("Method comparison")
         st.caption("Choose two methods to compare for the same equation.")
         expression, parsed = equation_editor("f(x)", "x^3 - x - 2", key="comparison_f",
@@ -498,6 +520,7 @@ try:
         explanation("Method comparison", "Use the same equation and interval for both methods. Enter a known root if you want to compare the errors.")
 
     elif page in {"Bisection", "Newton–Raphson", "Secant", "Fixed-point"}:
+        # Root methods share the equation and tolerance controls but keep method-specific starts.
         st.header(page); st.caption("Enter an equation, set the parameters, and run the method.")
         input_col, result_col = st.columns([1, 1.35], gap="large")
         with input_col:
@@ -548,6 +571,7 @@ try:
         render_root_comparison()
 
     elif page in {"Interpolation", "Polynomial fit"}:
+        # Interpolation evaluates through supplied nodes; polynomial fitting minimizes residuals.
         st.header(page);         x, y = points_editor(key=f"{page}_points")
         if page == "Interpolation":
             method = st.selectbox("Interpolation method", ["Lagrange", "Newton divided difference", "Cubic spline"], key="interpolation_method")
@@ -606,6 +630,7 @@ try:
             explanation("Polynomial fit", "Polynomial fitting methods are compared by their approximation residuals.")
 
     elif page == "Curve fitting":
+        # Fit each selected model to measured data and show the equation plus residual metrics.
         st.header(page)
         default_points = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0], "y": [2.0, 3.0, 5.0, 8.0]})
         x, y = points_editor(key="curve_fitting_points", default=default_points)
@@ -634,6 +659,7 @@ try:
         )
 
     elif page in {"Numerical integration", "Integration comparison"}:
+        # The selected rule determines whether n means panels or Gauss-Legendre points.
         st.header(page)
         input_col, result_col = st.columns([1, 1.35], gap="large")
         with input_col:
@@ -704,6 +730,7 @@ try:
                 st.metric("Relative difference (%)", f"{abs(values[0] - values[1]) / max(abs(values[0]), 1e-15) * 100:.6g}")
 
     elif page == "Finite differences":
+        # The scheme selector preserves the exact stencil requested by the user.
         st.header(page)
         input_col, result_col = st.columns([1, 1.35], gap="large")
         with input_col:
@@ -747,6 +774,7 @@ try:
                 st.metric("Absolute difference", f"{abs(value_a - value_b):.6g}")
                 st.metric("Relative difference (%)", f"{abs(value_a - value_b) / max(abs(value_a), 1e-15) * 100:.6g}")
     elif page in {"ODE solvers", "ODE comparison"}:
+        # Fixed-step and adaptive solvers share the initial-value problem and output grid.
         st.header(page); expression, parsed = equation_editor("f(x, y)", "y - x^2 + 1", variables=("x", "y"), key=f"{page}_ode", examples=["y - x^2 + 1", "x + y", "y"])
         if parsed is None:
             st.stop()
@@ -793,6 +821,7 @@ try:
                 plot_xy(trajectories[0][0], trajectories[0][1], f"{method_a} vs {method_b}",
                         scatter=(trajectories[1][0], trajectories[1][1]))
     elif page in {"Linear systems", "Factorizations", "Iterative solvers", "Condition number"}:
+        # These pages reuse the same equation/matrix input and then apply distinct solvers.
         st.header(page)
         if page == "Linear systems":
             input_mode = st.radio(
@@ -989,6 +1018,7 @@ try:
                     st.warning("Not converged")
                 result_table(history)
     elif page in {"Least squares", "QR / Gram–Schmidt / SVD"}:
+        # Factorization variants expose their factors as well as the fitted coefficients.
         st.header(page)
         st.caption("Approximate b ≈ Ax by finding coefficient values x that minimize ||Ax - b||₂.")
         st.markdown("Rows of A are observations; columns are model terms/features; b contains the observed outputs.")
@@ -1052,6 +1082,7 @@ try:
                     )
                 st.dataframe(factor_frame, width="stretch")
     elif page == "Optimization":
+        # SciPy's bounded scalar and multivariable optimizers are labeled separately.
         st.header(page); mode = st.radio("Problem type", ["One-dimensional bounded", "Two-dimensional unconstrained"], horizontal=True)
         expression, parsed = equation_editor(
             "f(x)" if mode.startswith("One") else "f(x, y)",
@@ -1089,6 +1120,7 @@ try:
                 else:
                     st.warning(result.message)
     elif page == "Eigenvalues":
+        # Eigenvalue methods return estimates and vectors; the direct solver returns all pairs.
         st.header(page)
         st.caption("Enter a square numeric matrix A. Rows and columns represent the same vector components.")
         A = matrix_editor(
@@ -1130,6 +1162,7 @@ try:
                     st.latex(rf"\lambda_{i} = {value}, \quad v_{i} = " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
                 st.write("Eigenvalues", values); st.write("Eigenvectors", vectors)
     elif page == "Computer arithmetic":
+        # Decimal arithmetic acts as the reference for the selected binary float precision.
         st.header(page)
         left, right = st.columns(2)
         operand_a = left.number_input("First operand — a", value=0.1, format="%.10g")
@@ -1151,6 +1184,7 @@ try:
             "Finite-precision arithmetic can introduce rounding error.",
         )
     elif page == "Error analysis":
+        # Relative and percentage errors are explicitly undefined when the true value is zero.
         st.header(page); exact = st.number_input("Exact or true value", value=1.0); approx = st.number_input("Approximate value", value=.99)
         if st.button("Analyze", type="primary"):
             metrics = error_metrics(exact, approx)
@@ -1166,6 +1200,7 @@ try:
             "Relative and percentage errors scale that difference by the magnitude of the exact value.",
         )
     elif page == "Rounding & truncation":
+        # Decimal-place results are compared with truncation toward zero.
         st.header(page); value = st.number_input("Original decimal value", value=3.1415926535, format="%.10f"); digits = st.number_input("Decimal places", min_value=0, max_value=12, value=3)
         if st.button("Compare", type="primary"):
             data = rounding_demo(value, digits)
@@ -1176,8 +1211,10 @@ try:
             result_table([data])
             st.info("Rounding chooses the nearest representable decimal; truncation discards digits toward zero.")
     else:
+        # The remaining arithmetic page displays the selected IEEE-754 fields.
         st.header(page); value = st.number_input("Decimal value", value=1.0); precision = st.selectbox("Floating-point precision", ["single", "double"], key="ieee_precision")
         if st.button("Inspect", type="primary"):
             data = ieee754(value, precision); st.json(data)
 except (ValueError, ExpressionError, FloatingPointError) as exc:
+    # Expected invalid input and numerical domain errors are shown in the page UI.
     show_error(exc)

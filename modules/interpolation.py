@@ -1,9 +1,11 @@
+"""Interpolation and polynomial approximation for tabulated data."""
 from __future__ import annotations
 import numpy as np
 from scipy.interpolate import CubicSpline
 
 
 def _validate(x, y):
+    """Convert point arrays to float and reject malformed or duplicate nodes."""
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     if x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or len(x) < 2:
         raise ValueError("x and y must be one-dimensional arrays with at least two matching points.")
@@ -14,6 +16,7 @@ def _validate(x, y):
 
 
 def lagrange(x, y, points):
+    """Evaluate the Lagrange basis polynomial at one or more points."""
     x, y = _validate(x, y); points = np.asarray(points, dtype=float)
     values = np.zeros_like(points, dtype=float)
     for i in range(len(x)):
@@ -25,6 +28,7 @@ def lagrange(x, y, points):
 
 
 def newton_divided_difference(x, y, points):
+    """Evaluate Newton's interpolant and return its divided-difference coefficients."""
     x, y = _validate(x, y); coeff = y.copy()
     for j in range(1, len(x)):
         coeff[j:] = (coeff[j:] - coeff[j - 1:-1]) / (x[j:] - x[:len(x) - j])
@@ -36,6 +40,7 @@ def newton_divided_difference(x, y, points):
 
 
 def cubic_spline(x, y, points, boundary_condition="not-a-knot"):
+    """Evaluate a cubic spline after sorting nodes into increasing x order."""
     x, y = _validate(x, y)
     order = np.argsort(x)
     if boundary_condition not in {"natural", "not-a-knot", "clamped"}:
@@ -46,6 +51,7 @@ def cubic_spline(x, y, points, boundary_condition="not-a-knot"):
 
 
 def cubic_spline_details(x, y, boundary_condition="not-a-knot"):
+    """Return spline coefficients and interval metadata alongside the SciPy spline."""
     x, y = _validate(x, y)
     if boundary_condition not in {"natural", "not-a-knot", "clamped"}:
         raise ValueError("Spline boundary condition must be natural, not-a-knot, or clamped.")
@@ -64,6 +70,7 @@ def cubic_spline_details(x, y, boundary_condition="not-a-knot"):
 
 
 def polynomial_fit(x, y, degree, points=None):
+    """Fit a degree-limited polynomial; NumPy returns coefficients in descending powers."""
     x, y = _validate(x, y)
     if not isinstance(degree, (int, np.integer)) or degree < 0 or degree >= len(x):
         raise ValueError("Degree must be a non-negative integer less than number of points.")

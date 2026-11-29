@@ -1,2 +1,2 @@
-"""Numerical methods used by the Streamlit application."""
+"""Numerical method implementations used by the Streamlit application."""
 

@@ -1,3 +1,4 @@
+"""Floating-point demonstrations, IEEE-754 fields, and basic error metrics."""
 from __future__ import annotations
 from decimal import Decimal, localcontext
 import struct
@@ -5,12 +6,14 @@ import numpy as np
 
 
 def error_metrics(exact, approximate):
+    """Return absolute, relative, and percentage errors; relative error is undefined at zero."""
     absolute = abs(float(exact) - float(approximate))
     relative = absolute / abs(float(exact)) if exact != 0 else None
     return {"absolute": absolute, "relative": relative, "percentage": None if relative is None else relative * 100}
 
 
 def floating_point_operation(a, operator, b, precision="double"):
+    """Compare a high-precision decimal operation with a single/double float operation."""
     operations = {
         "+": (lambda left, right: left + right, lambda left, right: left + right),
         "-": (lambda left, right: left - right, lambda left, right: left - right),
@@ -31,6 +34,7 @@ def floating_point_operation(a, operator, b, precision="double"):
         context.prec = 80
         exact = decimal_operation(Decimal(str(a)), Decimal(str(b)))
 
+    # Convert operands before arithmetic so rounding happens at the selected precision.
     dtype = np.float32 if precision == "single" else np.float64
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         approximate = float(float_operation(dtype(a), dtype(b)))
@@ -52,6 +56,7 @@ def floating_point_operation(a, operator, b, precision="double"):
 
 
 def ieee754(value, precision="double"):
+    """Expose the sign, exponent, fraction, hexadecimal word, and decoded float."""
     if precision not in {"single", "double"}:
         raise ValueError("Precision must be single or double.")
     value = float(value)
@@ -87,6 +92,7 @@ def ieee754(value, precision="double"):
 
 
 def machine_info():
+    """Summarize NumPy's IEEE single- and double-precision limits."""
     single = np.finfo(np.float32)
     double = np.finfo(np.float64)
     return {
@@ -104,12 +110,14 @@ def machine_info():
 
 
 def rounding_demo(value, digits):
+    """Compare decimal-place rounding with truncation toward zero."""
     rounded = round(float(value), int(digits))
     truncated = np.trunc(float(value) * 10**int(digits)) / 10**int(digits)
     return {"original": float(value), "rounded": rounded, "truncated": truncated}
 
 
 def round_significant_digits(value, significant_digits):
+    """Round a finite value to the requested count of significant digits."""
     value = float(value)
     significant_digits = int(significant_digits)
     if not np.isfinite(value):

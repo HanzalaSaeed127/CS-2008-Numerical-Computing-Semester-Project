@@ -1,3 +1,4 @@
+"""Reusable Streamlit editors for numeric point sets, matrices, and vectors."""
 from __future__ import annotations
 
 import pandas as pd
@@ -5,6 +6,7 @@ import streamlit as st
 
 
 def points_editor(key="points", default=None):
+    """Edit paired x/y data and return its columns as two numeric NumPy arrays."""
     if default is None:
         default = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0], "y": [1.0, 2.0, 5.0, 10.0]})
     st.caption("Enter data points: x is the input/independent value and y is its measured or known output.")
@@ -21,6 +23,7 @@ def points_editor(key="points", default=None):
 
 
 def matrix_editor(key="matrix", default=None):
+    """Edit a numeric matrix and reject empty, incomplete, or nonnumeric cells."""
     if default is None:
         default = pd.DataFrame([[4.0, 1.0], [2.0, 3.0]], columns=["Column 1", "Column 2"])
     st.caption("Enter numeric matrix entries. Each row is a matrix row and each column is a matrix column.")
@@ -34,6 +37,7 @@ def matrix_editor(key="matrix", default=None):
 
 
 def vector_editor(key="vector", default=None):
+    """Edit one numeric column and return it as a one-dimensional array."""
     if default is None:
         default = pd.DataFrame({"b": [1.0, 2.0]})
     st.caption("Enter one numeric value per row; the values must align with the rows of the corresponding matrix.")
