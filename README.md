@@ -1,77 +1,119 @@
-# Numerica
+Numerica
 
-Numerica is a Streamlit calculator for numerical methods. It uses Python, NumPy, SciPy, and SymPy.
+Numerica is a simple calculator for numerical methods. It is made with Python, Streamlit, NumPy, SciPy, and SymPy.
 
-## Features
+What It Can Do
 
-- Root finding: bisection, Newton-Raphson, secant, and fixed-point iteration.
-- Interpolation and fitting: Lagrange, Newton divided differences, cubic splines, polynomial approximation, and linear, exponential, logarithmic, and power curve fits.
-- Integration: midpoint, trapezoidal, Simpson 1/3 and 3/8, closed Newton-Cotes, and Gauss-Legendre quadrature.
-- Finite differences and Euler, Heun, RK2, and RK4 ODE solvers.
-- Linear systems with partial pivoting, LU factorization with optional pivoting, Cholesky factorization, matrix conditioning, and Jacobi/Gauss-Seidel iteration.
-- Least squares, QR, Gram-Schmidt, and SVD approximation with coefficient, rank,
-  residual, and observed-versus-fitted results. For approximation, enter one
-  observation per row of A, one model term per column, and matching observed
-  values in b. Also includes bounded and multivariable optimization and
-  power/inverse-power eigenvalue and eigenvector approximation.
-- Single/double precision arithmetic demonstrations, error metrics, rounding/truncation, machine limits, and IEEE-754 representation inspection.
-- Natural equation entry with implicit multiplication (`2x`, `3(x+1)`), `^` powers,
-  `ln`, live SymPy validation, and rendered LaTeX previews.
-- Editable point, matrix, and vector tables with validation and configurable
-  numerical display precision.
-- Iteration tables, CSV downloads, convergence plots, and input validation.
+1. Find roots with bisection, Newton-Raphson, secant, and fixed-point methods.
 
-## Setup on Windows
+2. Find interpolation and curve values with Lagrange, Newton divided differences, cubic splines, polynomial approximation, and curve fitting.
 
-Open PowerShell in the project folder and run:
+3. Calculate integrals with midpoint, trapezoidal, Simpson, Newton-Cotes, and Gauss-Legendre methods.
 
-```powershell
+4. Solve differential equations with Euler, Heun, RK2, and RK4 methods.
+
+5. Work with linear systems using partial pivoting, LU, Cholesky, Jacobi, and Gauss-Seidel methods.
+
+6. Find least squares, QR, Gram-Schmidt, and SVD results.
+
+7. Find eigenvalues and eigenvectors with power and inverse-power methods.
+
+8. Solve bounded and multivariable optimization problems.
+
+9. Show arithmetic errors, rounding, truncation, machine limits, and IEEE-754 values.
+
+10. Enter equations in a simple form. Examples include 2x, 3(x+1), and x^3 - x - 2.
+
+11. Show plots, tables, and results that you can download as CSV files.
+
+Setup on Windows
+
+1. Open PowerShell in the project folder.
+
+2. Create a virtual environment.
+
 python -m venv .venv
+
+3. Install the required packages.
+
 .venv\Scripts\python.exe -m pip install -r requirements.txt
-```
 
-Start the app with:
+4. Start the app.
 
-```powershell
 .venv\Scripts\python.exe -m streamlit run app.py
-```
 
-You can also double-click `run_app.bat`.
+5. Open the app in a browser.
 
-Open http://localhost:8501. To run tests:
+http://localhost:8501
 
-```powershell
+You can also double-click run_app.bat.
+
+Run Tests
+
+Run this command to test the project.
+
 .venv\Scripts\python.exe -m pytest -q
-```
 
-## Portable Windows package
+Portable Windows Package
 
-Windows users can download the portable package from the repository's
-[Releases page](https://github.com/HanzalaSaeed127/CS-2008-Numerical-Computing-Semester-Project/releases).
-Extract the ZIP and double-click `Start Numerica.bat`. Python and the required
-packages are already included, so no setup is needed. The package is for
-64-bit Windows.
+1. Open the latest release page.
 
-The `build_portable.ps1` script is only for creating a new release. GitHub's
-green **Code** button provides the source-code ZIP.
+https://github.com/HanzalaSaeed127/CS-2008-Numerical-Computing-Semester-Project/releases
 
-## Expression examples
+2. Download the latest Numerica-Portable-Windows.zip file.
 
-Use natural mathematical notation with `x`, or `x` and `y` for ODEs:
-`x^3 - x - 2`, `2x + 3`, `3(x + 1)`, `sin(x) + exp(-x)`, and
-`y - x^2 + 1`. Supported functions include trigonometric functions, `exp`,
-`log`/`ln`, `sqrt`, `abs`, and constants `pi` and `e`. Inputs are parsed by a
-restricted SymPy allowlist; Python code, imports, attributes, and arbitrary
-function execution are rejected.
+3. Extract the downloaded ZIP file.
 
-Matrices are entered one row per line with comma-separated values, for example:
+4. Double-click Start Numerica.bat.
 
-```text
+5. Open http://localhost:8501 in the browser if it does not open automatically.
+
+Python and all needed packages are already included. You do not need to install or set up anything. This package works on 64-bit Windows.
+
+Create an Updated Release
+
+1. Save and commit the latest project changes.
+
+2. Create a new version tag.
+
+git tag v1.0.1
+
+3. Push the tag to GitHub.
+
+git push origin v1.0.1
+
+GitHub will build the portable package and add it to the release.
+
+Expression Examples
+
+Use x or x and y in equations.
+
+1. x^3 - x - 2
+
+2. 2x + 3
+
+3. 3(x + 1)
+
+4. sin(x) + exp(-x)
+
+5. y - x^2 + 1
+
+You can use trigonometric functions, exp, log, ln, sqrt, abs, pi, and e.
+
+Matrix Format
+
+Enter one matrix row on each line. Put commas between values.
+
 4,1
+
 2,3
-```
 
-## Project structure
+Project Folders
 
-Numerical methods are in `modules/`, the Streamlit interface is in `app.py`,
-and reusable UI components are in `ui/`. Automated tests are in `tests/`.
+1. modules contains the numerical methods.
+
+2. app.py is the main app.
+
+3. ui contains the reusable interface parts.
+
+4. tests contains the automated tests.
