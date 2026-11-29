@@ -4,8 +4,48 @@ import numpy as np
 def least_squares(A, b):
     A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
     if A.ndim != 2 or b.shape != (A.shape[0],): raise ValueError("A and b dimensions do not match.")
+    if not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)) or not np.all(np.isfinite(b)):
+        raise ValueError("A and b must contain only finite numbers.")
     x, residuals, rank, singular = np.linalg.lstsq(A, b, rcond=None)
     return x, residuals, rank, singular
+
+
+def solve_least_squares(A, b, method="Least squares"):
+    A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
+    if A.ndim != 2 or b.shape != (A.shape[0],):
+        raise ValueError("A must be a matrix and b must contain one value per row of A.")
+    if not A.shape[0] or not A.shape[1]:
+        raise ValueError("Enter a matrix with at least one row and one column.")
+
+    if method == "Least squares":
+        x, _, rank, _ = least_squares(A, b)
+        return x, int(rank), {}
+    if method == "QR":
+        q, r = qr(A)
+        x = np.linalg.lstsq(r, q.T @ b, rcond=None)[0]
+        return x, int(np.linalg.matrix_rank(A)), {"Q": q, "R": r}
+    if method == "Gram–Schmidt":
+        if A.shape[0] < A.shape[1]:
+            raise ValueError("Gram–Schmidt requires at least as many rows as columns.")
+        q, r = gram_schmidt(A)
+        x = np.linalg.lstsq(r, q.T @ b, rcond=None)[0]
+        return x, int(np.linalg.matrix_rank(A)), {"Q": q, "R": r}
+    if method == "SVD":
+        u, singular_values, vh = svd(A)
+        tolerance = (
+            max(A.shape) * np.finfo(float).eps * singular_values[0]
+            if singular_values.size else 0.0
+        )
+        inverse_values = np.divide(
+            1.0,
+            singular_values,
+            out=np.zeros_like(singular_values),
+            where=singular_values > tolerance,
+        )
+        x = vh.T @ (inverse_values * (u.T @ b))
+        rank = int(np.count_nonzero(singular_values > tolerance))
+        return x, rank, {"U": u, "Singular values": singular_values, "Vᵀ": vh}
+    raise ValueError("Choose Least squares, QR, Gram–Schmidt, or SVD.")
 
 
 def gram_schmidt(A):

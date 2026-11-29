@@ -18,7 +18,8 @@ def _result(root, fn, history, converged, message):
 
 
 def bisection(fn: Callable, a: float, b: float, tol=1e-8, max_iter=100) -> RootResult:
-    if tol <= 0 or max_iter < 1 or a >= b:
+    a, b = float(a), float(b)
+    if not np.isfinite([a, b, tol]).all() or not isinstance(max_iter, (int, np.integer)) or tol <= 0 or max_iter < 1 or a >= b:
         raise ValueError("Require a < b, positive tolerance, and a positive iteration limit.")
     fa, fb = fn(a), fn(b)
     if fa == 0: return _result(a, fn, [], True, "Exact endpoint root.")
@@ -37,7 +38,9 @@ def bisection(fn: Callable, a: float, b: float, tol=1e-8, max_iter=100) -> RootR
 
 
 def newton(fn, x0, tol=1e-8, max_iter=100, derivative_fn=None) -> RootResult:
-    if tol <= 0 or max_iter < 1: raise ValueError("Tolerance and iteration limit must be positive.")
+    x0, tol = float(x0), float(tol)
+    if not np.isfinite([x0, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
+        raise ValueError("Tolerance and iteration limit must be positive.")
     derivative_fn = derivative_fn or (lambda x: (fn(x + 1e-6) - fn(x - 1e-6)) / 2e-6)
     history = []
     x = float(x0)
@@ -54,7 +57,9 @@ def newton(fn, x0, tol=1e-8, max_iter=100, derivative_fn=None) -> RootResult:
 
 
 def secant(fn, x0, x1, tol=1e-8, max_iter=100) -> RootResult:
-    if tol <= 0 or max_iter < 1: raise ValueError("Tolerance and iteration limit must be positive.")
+    x0, x1, tol = float(x0), float(x1), float(tol)
+    if not np.isfinite([x0, x1, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
+        raise ValueError("Tolerance and iteration limit must be positive.")
     history, f0, f1 = [], fn(x0), fn(x1)
     for i in range(1, max_iter + 1):
         if abs(f1 - f0) < 1e-14: raise ValueError("Secant denominator is too close to zero.")
@@ -67,7 +72,9 @@ def secant(fn, x0, x1, tol=1e-8, max_iter=100) -> RootResult:
 
 
 def fixed_point(g, x0, tol=1e-8, max_iter=100, fn=None) -> RootResult:
-    if tol <= 0 or max_iter < 1: raise ValueError("Tolerance and iteration limit must be positive.")
+    x0, tol = float(x0), float(tol)
+    if not np.isfinite([x0, tol]).all() or tol <= 0 or not isinstance(max_iter, (int, np.integer)) or max_iter < 1:
+        raise ValueError("Tolerance and iteration limit must be positive.")
     fn = fn or (lambda x: g(x) - x)
     history, x = [], float(x0)
     for i in range(1, max_iter + 1):

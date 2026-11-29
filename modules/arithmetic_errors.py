@@ -52,20 +52,70 @@ def floating_point_operation(a, operator, b, precision="double"):
 
 
 def ieee754(value, precision="double"):
-    if precision == "single":
-        bits = format(struct.unpack(">I", struct.pack(">f", float(value)))[0], "032b")
-        exponent_bits, bias = 8, 127
-    else:
-        bits = format(struct.unpack(">Q", struct.pack(">d", float(value)))[0], "064b")
-        exponent_bits, bias = 11, 1023
-    return {"sign": bits[0], "exponent": bits[1:1 + exponent_bits], "fraction": bits[1 + exponent_bits:], "bits": bits, "bias": bias}
+    if precision not in {"single", "double"}:
+        raise ValueError("Precision must be single or double.")
+    value = float(value)
+    if not np.isfinite(value):
+        raise ValueError("Value must be finite.")
+    try:
+        if precision == "single":
+            packed = struct.unpack(">I", struct.pack(">f", value))[0]
+            bits = format(packed, "032b")
+            exponent_bits, bias = 8, 127
+            hex_value = f"0x{packed:08X}"
+        else:
+            packed = struct.unpack(">Q", struct.pack(">d", value))[0]
+            bits = format(packed, "064b")
+            exponent_bits, bias = 11, 1023
+            hex_value = f"0x{packed:016X}"
+    except (OverflowError, struct.error) as exc:
+        raise ValueError("Value is outside the selected precision range.") from exc
+    exponent_field = int(bits[1:1 + exponent_bits], 2)
+    fraction_bits = bits[1 + exponent_bits:]
+    unbiased = None if exponent_field == 0 else exponent_field - bias
+    stored = struct.unpack(">f", struct.pack(">I", packed))[0] if precision == "single" else struct.unpack(">d", struct.pack(">Q", packed))[0]
+    return {
+        "sign": bits[0],
+        "exponent": bits[1:1 + exponent_bits],
+        "fraction": fraction_bits,
+        "bits": bits,
+        "bias": bias,
+        "unbiased exponent": unbiased,
+        "hexadecimal": hex_value,
+        "reconstructed stored decimal": float(stored),
+    }
 
 
 def machine_info():
-    return {"epsilon": np.finfo(float).eps, "max": np.finfo(float).max, "tiny": np.finfo(float).tiny, "digits": np.finfo(float).nmant}
+    single = np.finfo(np.float32)
+    double = np.finfo(np.float64)
+    return {
+        "single": {
+            "epsilon": float(single.eps), "precision digits": int(single.nmant),
+            "min normal": float(single.tiny), "max": float(single.max),
+            "exponent range": (int(single.minexp), int(single.maxexp)),
+        },
+        "double": {
+            "epsilon": float(double.eps), "precision digits": int(double.nmant),
+            "min normal": float(double.tiny), "max": float(double.max),
+            "exponent range": (int(double.minexp), int(double.maxexp)),
+        },
+    }
 
 
 def rounding_demo(value, digits):
     rounded = round(float(value), int(digits))
     truncated = np.trunc(float(value) * 10**int(digits)) / 10**int(digits)
     return {"original": float(value), "rounded": rounded, "truncated": truncated}
+
+
+def round_significant_digits(value, significant_digits):
+    value = float(value)
+    significant_digits = int(significant_digits)
+    if not np.isfinite(value):
+        raise ValueError("Value must be finite.")
+    if significant_digits < 1:
+        raise ValueError("Significant digits must be positive.")
+    if value == 0:
+        return 0.0
+    return float(f"{value:.{significant_digits}g}")

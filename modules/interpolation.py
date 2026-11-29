@@ -7,6 +7,8 @@ def _validate(x, y):
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     if x.ndim != 1 or y.ndim != 1 or len(x) != len(y) or len(x) < 2:
         raise ValueError("x and y must be one-dimensional arrays with at least two matching points.")
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(y)):
+        raise ValueError("Interpolation data must contain only finite numbers.")
     if len(np.unique(x)) != len(x): raise ValueError("Interpolation nodes must be distinct.")
     return x, y
 
@@ -33,14 +35,38 @@ def newton_divided_difference(x, y, points):
     return values, coeff
 
 
-def cubic_spline(x, y, points):
+def cubic_spline(x, y, points, boundary_condition="not-a-knot"):
     x, y = _validate(x, y)
-    return CubicSpline(x, y)(points)
+    order = np.argsort(x)
+    if boundary_condition not in {"natural", "not-a-knot", "clamped"}:
+        raise ValueError("Spline boundary condition must be natural, not-a-knot, or clamped.")
+    kwargs = {"bc_type": boundary_condition}
+    spline = CubicSpline(x[order], y[order], **kwargs)
+    return spline(points)
+
+
+def cubic_spline_details(x, y, boundary_condition="not-a-knot"):
+    x, y = _validate(x, y)
+    if boundary_condition not in {"natural", "not-a-knot", "clamped"}:
+        raise ValueError("Spline boundary condition must be natural, not-a-knot, or clamped.")
+    order = np.argsort(x)
+    xs, ys = x[order], y[order]
+    spline = CubicSpline(xs, ys, bc_type=boundary_condition)
+    return {
+        "x": xs,
+        "y": ys,
+        "boundary_condition": boundary_condition,
+        "coefficients": spline.c,
+        "interval_left": xs[:-1],
+        "interval_right": xs[1:],
+        "spline": spline,
+    }
 
 
 def polynomial_fit(x, y, degree, points=None):
     x, y = _validate(x, y)
-    if degree < 0 or degree >= len(x): raise ValueError("Degree must be non-negative and less than number of points.")
+    if not isinstance(degree, (int, np.integer)) or degree < 0 or degree >= len(x):
+        raise ValueError("Degree must be a non-negative integer less than number of points.")
     coeff = np.polyfit(x, y, degree)
     return coeff, np.polyval(coeff, x if points is None else points)
 

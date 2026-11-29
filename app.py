@@ -14,12 +14,29 @@ from modules.curve_fitting import fit_curve, evaluate_curve
 from modules.integration import midpoint, trapezoidal, simpson, simpson_three_eighths, gaussian, newton_cotes
 from modules.differentiation import finite_difference
 from modules.ode_solvers import solve_ode, solve_ode_scipy
-from modules.linear_algebra import gaussian_elimination, lu_factor_pivoted, cholesky, iterative_solve, condition_number
-from modules.approximation import least_squares, gram_schmidt, qr, svd
+from modules.linear_algebra import (
+    cholesky, condition_number, gaussian_elimination_detailed,
+    iterative_solve, lu_factor_pivoted, parse_linear_system,
+    solve_cholesky_factors, solve_lu_factors,
+)
+from modules.approximation import solve_least_squares
 from modules.optimization import bounded_minimize, multivariable_minimize, make_multivariable_function
 from modules.eigenvalues import power_iteration, inverse_power_iteration, eig
-from modules.arithmetic_errors import error_metrics, floating_point_operation, ieee754, machine_info, rounding_demo
-from modules.formatting import format_number, format_dataframe, matrix_latex
+from modules.arithmetic_errors import (
+    error_metrics,
+    floating_point_operation,
+    ieee754,
+    machine_info,
+    rounding_demo,
+    round_significant_digits,
+)
+from modules.formatting import (
+    format_number,
+    format_dataframe,
+    matrix_latex,
+    final_answer_latex,
+    polynomial_latex,
+)
 from ui.equation_editor import equation_editor
 from ui.data_tables import points_editor, matrix_editor, vector_editor
 
@@ -85,6 +102,68 @@ def parse_matrix(text):
         raise ValueError("Matrix entries must be numeric and comma-separated by row.") from exc
     if not rows or len({len(row) for row in rows}) != 1: raise ValueError("Matrix rows must have equal length.")
     return np.array(rows, dtype=float)
+
+def system_variable_names(size):
+    common_names = ("x", "y", "z")
+    return tuple(
+        common_names[index] if index < len(common_names) else f"x{index + 1}"
+        for index in range(size)
+    )
+
+
+def linear_system_input(page, default_matrix, default_rhs, default_equations, include_rhs=True):
+    input_mode = st.radio(
+        "How would you like to enter the system?",
+        ["Equations", "Matrices"],
+        index=1,
+        horizontal=True,
+        key=f"{page}_input_mode",
+    )
+    if input_mode == "Equations":
+        equation_text = st.text_area(
+            "Linear equations (one per line)",
+            value=default_equations,
+            help="Use one linear equation per line, such as 2x + y = 5. Variables are detected automatically.",
+            key=f"{page}_equations",
+        )
+        A, b, variables = parse_linear_system(equation_text)
+        st.markdown("#### Converted system: A x = b")
+        st.caption(
+            "A = coefficient matrix, x = unknown values, and b = right-hand-side values."
+        )
+        matrix_col, unknown_col, rhs_col = st.columns(3)
+        matrix_col.markdown("**A — coefficients**")
+        matrix_col.dataframe(
+            pd.DataFrame(A, columns=variables, index=[f"Equation {i + 1}" for i in range(len(b))]),
+            hide_index=False,
+            width="stretch",
+        )
+        unknown_col.markdown("**x — unknowns**")
+        unknown_col.dataframe(
+            pd.DataFrame({"Unknown": variables}),
+            hide_index=True,
+            width="stretch",
+        )
+        rhs_col.markdown("**b — right-hand side**")
+        rhs_col.dataframe(
+            pd.DataFrame({"b": b}, index=[f"Equation {i + 1}" for i in range(len(b))]),
+            hide_index=False,
+            width="stretch",
+        )
+        if not include_rhs:
+            st.info("Condition number depends only on A; b is shown for completeness and is not used.")
+    else:
+        st.subheader("Coefficient matrix A")
+        st.caption("Each row is one equation and each column is a variable coefficient. Enter one matching b value per equation.")
+        A = matrix_editor(key=f"{page}_matrix", default=default_matrix)
+        variables = system_variable_names(A.shape[1])
+        b = None
+        if include_rhs:
+            st.subheader("Right-hand-side vector b")
+            st.caption("The values on the right side of the system A x = b.")
+            b = vector_editor(key=f"{page}_vector", default=default_rhs)
+    return A, b, variables
+
 
 def show_error(exc):
     st.error(str(exc))
@@ -192,14 +271,17 @@ def comparison_button(key):
         st.rerun()
     return True
 
-def solve_root_method(method_name, fn, expression, lo, hi, tolerance, max_iter):
+def solve_root_method(method_name, fn, expression, lo, hi, tolerance, max_iter, fixed_expression=None):
     if method_name == "Bisection":
         return bisection(fn, lo, hi, tolerance, max_iter)
     if method_name == "Newton–Raphson":
         return newton(fn, (lo + hi) / 2, tolerance, max_iter, derivative(expression))
     if method_name == "Secant":
         return secant(fn, lo, hi, tolerance, max_iter)
-    return fixed_point(lambda x: x - fn(x), (lo + hi) / 2, tolerance, max_iter, fn)
+    if fixed_expression is None:
+        fixed_expression = "(x + 2)^(1/3)"
+    fixed_fn = make_function(fixed_expression)
+    return fixed_point(fixed_fn, (lo + hi) / 2, tolerance, max_iter, fn)
 
 def render_root_comparison():
     if "show_root_comparison" not in st.session_state:
@@ -230,10 +312,17 @@ def render_root_comparison():
         lo = setting_left.number_input("Left endpoint", value=1.0, key="inline_comparison_lo")
         hi = setting_mid.number_input("Right endpoint", value=2.0, key="inline_comparison_hi")
         reference = setting_right.number_input("Reference root", value=1.5213797068, format="%.10f", key="inline_comparison_reference")
-        tolerance = st.number_input("Tolerance", min_value=1e-14, value=1e-8, format="%.1e", key="inline_comparison_tol")
-        max_iter = st.number_input("Maximum iterations", min_value=1, value=100, key="inline_comparison_iter")
+        tolerance = st.number_input("Convergence tolerance — ε", min_value=1e-14, value=1e-8, format="%.1e", key="inline_comparison_tol")
+        max_iter = st.number_input("Maximum number of iterations — N", min_value=1, value=100, key="inline_comparison_iter")
+        fixed_expression, fixed_parsed = equation_editor(
+            "Fixed-point function — g(x)",
+            "(x + 2)^(1/3)",
+            key="inline_comparison_g",
+            examples=["(x + 2)^(1/3)", "cos(x)", "(x + 2)/3"],
+        )
+        st.caption("Use a fixed-point function appropriate for the equation. For convergence near a fixed point, |g′(x)| < 1 is the usual local condition.")
         if st.button("Compare both methods", type="primary", key="inline_compare_button"):
-            if parsed is None:
+            if parsed is None or fixed_parsed is None:
                 st.stop()
             if method_a == method_b:
                 raise ValueError("Choose two different methods to compare.")
@@ -243,7 +332,7 @@ def render_root_comparison():
             results = []
             histories = []
             for method_name in (method_a, method_b):
-                outcome = solve_root_method(method_name, fn, expression, lo, hi, tolerance, int(max_iter))
+                outcome = solve_root_method(method_name, fn, expression, lo, hi, tolerance, int(max_iter), fixed_expression)
                 histories.append((method_name, outcome.iterations))
                 absolute_error = abs(outcome.root - reference)
                 relative_error = absolute_error / abs(reference) if reference else None
@@ -279,6 +368,9 @@ def sync_integration_method():
 
 def select_section_method(section):
     selected = st.session_state[f"method_{section}"]
+    if selected == "Choose method...":
+        return
+    st.session_state.selected_section = section
     st.session_state.selected_page = section_pages.get(section, selected)
     if section == "Integration":
         st.session_state.integration_method = selected
@@ -287,18 +379,35 @@ def select_section_method(section):
 st.sidebar.markdown("### Select Method")
 if "selected_page" not in st.session_state:
     st.session_state.selected_page = "Bisection"
+if "selected_section" not in st.session_state:
+    st.session_state.selected_section = "Root finding"
 if "integration_method" not in st.session_state:
     st.session_state.integration_method = "Midpoint"
 for section, methods in sections.items():
     st.sidebar.markdown(f"**{section}**")
+    active_method = (
+        st.session_state.integration_method
+        if section == "Integration"
+        and st.session_state.integration_method in methods
+        and st.session_state.selected_page == "Numerical integration"
+        and st.session_state.selected_section == "Integration"
+        else (
+            st.session_state.selected_page
+            if st.session_state.selected_section == section
+            and st.session_state.selected_page in methods
+            else None
+        )
+    )
+    options = ["Choose method...", *methods]
+    active_index = options.index(active_method) if active_method in options else 0
+    st.session_state[f"method_{section}"] = options[active_index]
     st.sidebar.selectbox(
-        f"{section} method", methods,
-        index=methods.index(st.session_state.integration_method)
-        if section == "Integration" and st.session_state.integration_method in methods
-        else (methods.index(st.session_state.selected_page)
-              if st.session_state.selected_page in methods else 0),
+        f"{section} method", options,
         key=f"method_{section}", on_change=select_section_method, args=(section,),
     )
+if st.sidebar.button("Reset all inputs", type="secondary", key="reset_all_inputs"):
+    st.session_state.clear()
+    st.rerun()
 if st.sidebar.button("Graph Setting", type="secondary", key="graph_settings_button"):
     st.session_state.page_override = "Graph Setting"
     st.rerun()
@@ -394,36 +503,36 @@ try:
         with input_col:
             with st.container(border=True):
                 expression, parsed = equation_editor("f(x)", "x^3 - x - 2", key=f"{page}_f", examples=["x^3 - x - 2", "sin(x) - x/2", "2x + 3"])
-                tol = st.number_input("Tolerance", min_value=1e-14, value=1e-8, format="%.1e", key=f"{page}_tol")
-                max_iter = st.number_input("Maximum iterations", min_value=1, value=100, key=f"{page}_max_iter")
+                tol = st.number_input("Convergence tolerance — ε", min_value=1e-14, value=1e-8, format="%.1e", key=f"{page}_tol")
+                max_iter = st.number_input("Maximum number of iterations — N", min_value=1, value=100, key=f"{page}_max_iter")
                 if parsed is None:
                     st.stop()
                 fn = make_function(expression)
                 if page == "Bisection":
-                    a, b = st.columns(2); lo, hi = a.number_input("Left endpoint", value=1.0), b.number_input("Right endpoint", value=2.0)
+                    a, b = st.columns(2); lo, hi = a.number_input("Lower interval endpoint — a", value=1.0), b.number_input("Upper interval endpoint — b", value=2.0)
                     run_method = st.button("Run method", type="primary", key=f"{page}_run")
                     if run_method: result = bisection(fn, lo, hi, tol, max_iter)
                 elif page == "Newton–Raphson":
-                    x0 = st.number_input("Initial guess", value=1.5)
+                    x0 = st.number_input("Initial approximation — x₀", value=1.5)
                     run_method = st.button("Run method", type="primary", key=f"{page}_run")
                     if run_method: result = newton(fn, x0, tol, max_iter, derivative(expression))
                 elif page == "Secant":
-                    x0, x1 = st.columns(2); a, b = x0.number_input("First guess", value=1.0), x1.number_input("Second guess", value=2.0)
+                    x0, x1 = st.columns(2); a, b = x0.number_input("First initial approximation — x₀", value=1.0), x1.number_input("Second initial approximation — x₁", value=2.0)
                     run_method = st.button("Run method", type="primary", key=f"{page}_run")
                     if run_method: result = secant(fn, a, b, tol, max_iter)
                 else:
                     g, g_parsed = equation_editor("g(x)", "(x + 2)^(1/3)", key="fixed_point_g", examples=["(x + 2)^(1/3)", "cos(x)"])
                     if g_parsed is None:
                         st.stop()
-                    x0 = st.number_input("Initial guess", value=1.0)
+                    x0 = st.number_input("Initial approximation — x₀", value=1.0)
                     run_method = st.button("Run method", type="primary", key=f"{page}_run")
                     if run_method: result = fixed_point(make_function(g), x0, tol, max_iter, fn)
         with result_col:
             with st.container(border=True):
-                st.subheader("Result")
+                st.subheader("Final Answer")
                 if "result" in locals():
                     m1, m2, m3 = st.columns(3)
-                    m1.latex(r"x \approx " + format_number(result.root, DISPLAY_DIGITS, precision_mode == "Scientific"))
+                    m1.latex(final_answer_latex(r"x", result.root, DISPLAY_DIGITS, precision_mode == "Scientific"))
                     m2.metric("|f(x)|", format_number(abs(result.value), DISPLAY_DIGITS, precision_mode == "Scientific"))
                     m3.metric("Iterations", len(result.iterations))
                     if result.converged:
@@ -442,12 +551,23 @@ try:
         st.header(page);         x, y = points_editor(key=f"{page}_points")
         if page == "Interpolation":
             method = st.selectbox("Interpolation method", ["Lagrange", "Newton divided difference", "Cubic spline"], key="interpolation_method")
-            points = st.text_input("Evaluate at", "0, 0.5, 1, 1.5, 2, 2.5, 3")
+            spline_boundary = None
+            if method == "Cubic spline":
+                spline_boundary = st.selectbox(
+                    "Spline boundary condition",
+                    ["not-a-knot", "natural", "clamped"],
+                    key="spline_boundary",
+                )
+            points = st.text_input("Evaluation points — x*", "0, 0.5, 1, 1.5, 2, 2.5, 3")
+            st.caption("Enter one or more values; interpolation uses the original data points as nodes.")
             if st.button("Run method", type="primary"):
                 q = parse_numbers(points, "evaluation points")
                 if method == "Lagrange": values = lagrange(x, y, q)
-                elif method == "Cubic spline": values = cubic_spline(x, y, q)
+                elif method == "Cubic spline": values = cubic_spline(x, y, q, spline_boundary)
                 else: values, coeff = newton_divided_difference(x, y, q)
+                st.subheader("Final Answer")
+                for point, value in zip(q, values):
+                    st.latex(final_answer_latex(f"P({format_number(point, DISPLAY_DIGITS)})", value, DISPLAY_DIGITS, precision_mode == "Scientific"))
                 result_table([{"x": a, "y": b} for a, b in zip(q, values)]); plot_xy(q, values, method, scatter=(x, y))
             explanation("Interpolation", "Interpolation methods estimate values between known data points.")
             if comparison_button("interpolation"):
@@ -479,6 +599,8 @@ try:
             degree = st.number_input("Polynomial degree", min_value=0, max_value=max(0, len(x)-1), value=min(2, len(x)-1))
             if st.button("Run method", type="primary"):
                 coeff, values = polynomial_fit(x, y, int(degree)); grid = np.linspace(min(x), max(x), 200)
+                st.subheader("Final Answer")
+                st.latex(polynomial_latex(coeff, "x", DISPLAY_DIGITS))
                 st.metric("Residual norm", f"{np.linalg.norm(values-y):.4g}"); st.code(np.array2string(coeff, precision=6))
                 plot_xy(grid, np.polyval(coeff, grid), "Polynomial approximation", scatter=(x, y))
             explanation("Polynomial fit", "Polynomial fitting methods are compared by their approximation residuals.")
@@ -491,6 +613,16 @@ try:
         if st.button("Fit curve", type="primary"):
             result = fit_curve(x, y, model)
             grid = np.linspace(min(x), max(x), 200)
+            a, b = result["parameters"]
+            st.subheader("Final Answer")
+            if model == "Linear":
+                st.latex(rf"\hat{{y}} = {format_number(a, DISPLAY_DIGITS)}x + {format_number(b, DISPLAY_DIGITS)}")
+            elif model == "Exponential":
+                st.latex(rf"\hat{{y}} = {format_number(a, DISPLAY_DIGITS)}e^{{{format_number(b, DISPLAY_DIGITS)}x}}")
+            elif model == "Logarithmic":
+                st.latex(rf"\hat{{y}} = {format_number(a, DISPLAY_DIGITS)}\ln(x) + {format_number(b, DISPLAY_DIGITS)}")
+            else:
+                st.latex(rf"\hat{{y}} = {format_number(a, DISPLAY_DIGITS)}x^{{{format_number(b, DISPLAY_DIGITS)}}}")
             st.write("Parameters (a, b)", result["parameters"])
             st.metric("Residual norm", f"{np.linalg.norm(result['residuals']):.6g}")
             st.metric("R²", "undefined for constant y data" if result["r_squared"] is None else f"{result['r_squared']:.6g}")
@@ -507,14 +639,15 @@ try:
         with input_col:
             with st.container(border=True):
                 expression, parsed = equation_editor("f(x)", "x^2", key=f"{page}_integrand", examples=["x^2", "sin(x)", "exp(-x^2)"])
-                a, b = st.columns(2); lo, hi = a.number_input("Lower limit", value=0.0), b.number_input("Upper limit", value=1.0)
+                a, b = st.columns(2); lo, hi = a.number_input("Lower integration limit — a", value=0.0), b.number_input("Upper integration limit — b", value=1.0)
                 method = st.selectbox(
                     "Integration method",
                     ["Midpoint", "Trapezoidal", "Simpson 1/3", "Simpson 3/8", "Newton–Cotes", "Gauss–Legendre"],
                     key="integration_method",
                     on_change=sync_integration_method,
                 )
-                n = st.number_input("Subintervals / quadrature points", min_value=1, value=6)
+                n_label = "Number of quadrature points" if method == "Gauss–Legendre" else "Number of subintervals — n"
+                n = st.number_input(n_label, min_value=1, value=6)
                 run_integration = st.button("Run method", type="primary", key="integration_run")
         if parsed is None:
             st.stop()
@@ -529,6 +662,8 @@ try:
                     elif method == "Simpson 3/8": value, nodes = simpson_three_eighths(fn, lo, hi, n)
                     elif method == "Newton–Cotes": value, nodes, _ = newton_cotes(fn, lo, hi, n)
                     else: value, nodes = gaussian(fn, lo, hi, n)
+                    st.subheader("Final Answer")
+                    st.latex(rf"\int_{{{format_number(lo, DISPLAY_DIGITS)}}}^{{{format_number(hi, DISPLAY_DIGITS)}}} {sp.latex(parsed)}\,dx \approx {format_number(value, DISPLAY_DIGITS, precision_mode == 'Scientific')}")
                     st.metric("Approximate integral", f"{value:.12g}"); plot_xy(np.linspace(lo, hi, 300), fn(np.linspace(lo, hi, 300)), "Integrand", scatter=(nodes, fn(nodes)))
                 else:
                     st.info("Choose an integration method and run it to see the result here.")
@@ -574,8 +709,12 @@ try:
         with input_col:
             with st.container(border=True):
                 expression, parsed = equation_editor("f(x)", "sin(x)", key="difference_f", examples=["sin(x)", "x^2", "exp(x)"])
-                x, h = st.columns(2); point = x.number_input("Evaluation point", value=1.0); step = h.number_input("Step size", value=1e-4, min_value=1e-12, format="%.1e")
-                scheme = st.selectbox("Differentiation scheme", ["forward", "backward", "central", "second"], key="difference_scheme")
+                x, h = st.columns(2); point = x.number_input("Evaluation point — x*", value=1.0); step = h.number_input("Step size — h", value=1e-4, min_value=1e-12, format="%.1e")
+                scheme = st.selectbox(
+                    "Finite-difference scheme",
+                    ["forward", "backward", "3-point forward", "3-point backward", "5-point central", "central", "second"],
+                    key="difference_scheme",
+                )
                 run_difference = st.button("Run method", type="primary", key="difference_run")
         if parsed is None:
             st.stop()
@@ -584,7 +723,9 @@ try:
                 st.subheader("Result")
                 if run_difference:
                     value = finite_difference(make_function(expression), point, step, scheme)
-                    st.latex(f"f'({format_number(point, DISPLAY_DIGITS)}) \\approx {format_number(value, DISPLAY_DIGITS, precision_mode == 'Scientific')}")
+                    st.subheader("Final Answer")
+                    derivative_label = r"f''" if scheme == "second" else r"f'"
+                    st.latex(rf"{derivative_label}({format_number(point, DISPLAY_DIGITS)}) \approx {format_number(value, DISPLAY_DIGITS, precision_mode == 'Scientific')}")
                 else:
                     st.info("Run the method to see the derivative here.")
         if comparison_button("finite_difference"):
@@ -610,12 +751,14 @@ try:
         if parsed is None:
             st.stop()
         c1, c2 = st.columns(2)
-        x0, y0 = c1.number_input("x₀", value=0.0), c2.number_input("y₀", value=0.5); xend = c1.number_input("Final x", value=2.0); steps = c2.number_input("Steps", min_value=1, value=20)
+        x0, y0 = c1.number_input("Initial independent variable — x₀", value=0.0), c2.number_input("Initial dependent variable — y₀", value=0.5); xend = c1.number_input("Final independent variable — xₙ", value=2.0); steps = c2.number_input("Number of fixed steps — n", min_value=1, value=20)
         method = st.selectbox("ODE method", ["Euler", "Heun", "RK2", "RK4", "SciPy RK45"], key="ode_method")
         if st.button("Run method", type="primary"):
             fn = make_function(expression, ("x", "y"))
             if method == "SciPy RK45": x, y = solve_ode_scipy(fn, x0, y0, xend, int(steps))
             else: x, y = solve_ode(fn, x0, y0, xend, int(steps), method)
+            st.subheader("Final Answer")
+            st.latex(rf"y({format_number(x[-1], DISPLAY_DIGITS)}) \approx {format_number(y[-1], DISPLAY_DIGITS, precision_mode == 'Scientific')}")
             result_table([{"x": a, "y": b} for a, b in zip(x, y)]); plot_xy(x, y, f"{method} solution")
             if page == "ODE comparison":
                 compare = []
@@ -651,20 +794,132 @@ try:
                         scatter=(trajectories[1][0], trajectories[1][1]))
     elif page in {"Linear systems", "Factorizations", "Iterative solvers", "Condition number"}:
         st.header(page)
-        A = matrix_editor(key=f"{page}_matrix")
-        b = vector_editor(key=f"{page}_vector")
-        if page == "Condition number":
+        if page == "Linear systems":
+            input_mode = st.radio(
+                "How would you like to enter the system?",
+                ["Equations", "Matrices"],
+                horizontal=True,
+                key="linear_system_input_mode",
+            )
+            if input_mode == "Equations":
+                equation_text = st.text_area(
+                    "Linear equations (one per line)",
+                    value="4x + y = 6\nx + 3y = 7",
+                    help="Use one linear equation per line, such as 2x + y = 5. Variables are detected automatically.",
+                    key="linear_system_equations",
+                )
+                A, b, variables = parse_linear_system(equation_text)
+            else:
+                st.caption(
+                    "A contains the coefficients of the unknowns; b contains the values "
+                    "on the right side of the equations."
+                )
+                A = matrix_editor(
+                    key=f"{page}_matrix",
+                    default=pd.DataFrame([[4.0, 1.0], [1.0, 3.0]], columns=["x", "y"]),
+                )
+                b = vector_editor(
+                    key=f"{page}_vector",
+                    default=pd.DataFrame({"b": [6.0, 7.0]}),
+                )
+                variables = system_variable_names(A.shape[1])
+
+            st.markdown("#### Converted system: A x = b")
+            st.caption(
+                "A = coefficient matrix, x = unknown values, and b = right-hand-side values."
+            )
+            matrix_col, unknown_col, rhs_col = st.columns(3)
+            matrix_col.markdown("**A — coefficients**")
+            matrix_col.dataframe(
+                pd.DataFrame(A, columns=variables, index=[f"Equation {i + 1}" for i in range(len(b))]),
+                hide_index=False,
+                width="stretch",
+            )
+            unknown_col.markdown("**x — unknowns**")
+            unknown_col.dataframe(
+                pd.DataFrame({"Unknown": variables}),
+                hide_index=True,
+                width="stretch",
+            )
+            rhs_col.markdown("**b — right-hand side**")
+            rhs_col.dataframe(
+                pd.DataFrame({"b": b}, index=[f"Equation {i + 1}" for i in range(len(b))]),
+                hide_index=False,
+                width="stretch",
+            )
+
+            pivot = st.checkbox("Use partial pivoting", value=True, key="linear_system_pivot")
+            if st.button("Solve system", type="primary", key="linear_system_solve"):
+                solution, upper, row_operations, back_substitution = gaussian_elimination_detailed(
+                    A, b, pivot, variables
+                )
+                st.subheader("Final Answer")
+                st.latex(r"\mathbf{x} = " + matrix_latex(solution.reshape(-1, 1), precision=DISPLAY_DIGITS))
+                st.dataframe(
+                    pd.DataFrame({"Unknown": variables, "Value": solution}),
+                    hide_index=True,
+                    width="stretch",
+                )
+                st.metric("Residual norm ||Ax - b||₂", f"{np.linalg.norm(A @ solution - b):.3e}")
+                with st.expander("Show elimination and back-substitution steps", expanded=True):
+                    st.markdown("**Forward elimination**")
+                    if row_operations:
+                        for operation in row_operations:
+                            st.write(operation)
+                    else:
+                        st.write("No row operations were needed.")
+                    st.markdown("**Upper-triangular augmented matrix [U | c]**")
+                    st.dataframe(
+                        pd.DataFrame(
+                            upper,
+                            columns=[*variables, "b"],
+                            index=[f"Row {i + 1}" for i in range(len(upper))],
+                        ),
+                        width="stretch",
+                    )
+                    st.markdown("**Back substitution**")
+                    for step in back_substitution:
+                        st.write(step)
+                    st.markdown("**Check in the original equations**")
+                    for i, row in enumerate(A):
+                        products = [
+                            coefficient * value
+                            for coefficient, value in zip(row, solution)
+                            if coefficient != 0
+                        ]
+                        substituted = " + ".join(
+                            f"({coefficient:.6g})({value:.6g})"
+                            for coefficient, value in zip(row, solution)
+                            if coefficient != 0
+                        ) or "0"
+                        evaluated = " + ".join(f"{product:.6g}" for product in products) or "0"
+                        st.write(
+                            f"{substituted} = {b[i]:.6g}; "
+                            f"{evaluated} = {sum(products):.6g}"
+                        )
+        elif page == "Condition number":
+            A, _, _ = linear_system_input(
+                page,
+                pd.DataFrame([[4.0, 1.0], [2.0, 3.0]], columns=["x", "y"]),
+                pd.DataFrame({"b": [1.0, 2.0]}),
+                "4x + y = 1\n2x + 3y = 2",
+                include_rhs=False,
+            )
+            st.caption("Condition number of the square matrix A.")
             norm = st.selectbox("Norm", ["2", "1", "inf"], key="condition_norm")
             if st.button("Analyze conditioning", type="primary"):
                 norm_value = {"2": None, "1": 1, "inf": np.inf}[norm]
                 value = condition_number(A, norm_value)
                 st.metric("Condition number", f"{value:.6g}")
                 st.info("Large condition numbers indicate that small input perturbations may cause large changes in the solution.")
-        elif page == "Linear systems":
-            pivot = st.checkbox("Partial pivoting", True)
-            if st.button("Solve", type="primary"):
-                solution, steps = gaussian_elimination(A, b, pivot); st.metric("Residual norm", f"{np.linalg.norm(A@solution-b):.3e}"); st.write("Solution", solution); st.dataframe(pd.DataFrame(steps))
         elif page == "Factorizations":
+            st.caption("LU and Cholesky factor A; Cholesky requires a symmetric positive-definite matrix.")
+            A, b, variables = linear_system_input(
+                page,
+                pd.DataFrame([[2.0, 1.0], [1.0, 3.0]], columns=["x", "y"]),
+                pd.DataFrame({"b": [5.0, 6.0]}),
+                "2x + y = 5\nx + 3y = 6",
+            )
             method = st.selectbox("Factorization", ["LU", "Cholesky"], key="factorization_method")
             pivot = st.checkbox("Use partial pivoting", True, key="lu_partial_pivot") if method == "LU" else False
             if st.button("Factor", type="primary"):
@@ -672,12 +927,62 @@ try:
                     P, L, U = lu_factor_pivoted(A, pivot)
                     st.write("P", P); st.write("L", L); st.write("U", U)
                     st.caption("With pivoting, P A = L U.")
-                else: st.write("L", cholesky(A))
+                    permuted_b, intermediate, solution = solve_lu_factors(P, L, U, b)
+                else:
+                    L = cholesky(A)
+                    st.write("L", L)
+                    st.caption("A = L Lᵀ.")
+                    intermediate, solution = solve_cholesky_factors(L, b)
+
+                residual = A @ solution - b
+                residual_norm = np.linalg.norm(residual, ord=2)
+                residual_tolerance = 1e-10 * max(
+                    1.0,
+                    np.linalg.norm(A, ord=2) * np.linalg.norm(solution, ord=2)
+                    + np.linalg.norm(b, ord=2),
+                )
+                st.divider()
+                st.subheader("Final Answer")
+                st.latex(r"A\mathbf{x}=\mathbf{b}")
+                st.dataframe(
+                    pd.DataFrame({"Unknown": variables, "Value": solution}),
+                    hide_index=True,
+                    width="stretch",
+                )
+                st.write("Residual vector r = A x - b:", residual)
+                st.metric("Residual norm ||Ax - b||₂", f"{residual_norm:.3e}")
+                if residual_norm <= residual_tolerance:
+                    st.success(
+                        f"Solution verified: residual norm is within tolerance "
+                        f"({residual_tolerance:.2e})."
+                    )
+                else:
+                    st.warning(
+                        f"Residual norm {residual_norm:.3e} exceeds the numerical "
+                        f"tolerance {residual_tolerance:.2e}."
+                    )
+                with st.expander("Show substitution steps", expanded=True):
+                    if method == "LU":
+                        st.write("Permutation step: P b =", permuted_b)
+                    st.write("Forward substitution result: Y =", intermediate)
+                    st.write("Backward substitution result: X =", solution)
         else:
+            A, b, variables = linear_system_input(
+                page,
+                pd.DataFrame([[4.0, 1.0], [2.0, 3.0]], columns=["x", "y"]),
+                pd.DataFrame({"b": [1.0, 2.0]}),
+                "4x + y = 1\n2x + 3y = 2",
+            )
             method = st.selectbox("Iterative method", ["Jacobi", "Gauss-Seidel"], key="iterative_method"); tol = st.number_input("Tolerance", value=1e-8, format="%.1e")
             if st.button("Solve", type="primary"):
                 solution, history, converged = iterative_solve(A, b, method, tol)
-                st.write("Solution", solution)
+                st.subheader("Final Answer")
+                st.latex(r"\mathbf{x}^{(\mathrm{approx})} = " + matrix_latex(solution.reshape(-1, 1), precision=DISPLAY_DIGITS))
+                st.dataframe(
+                    pd.DataFrame({"Unknown": variables, "Value": solution}),
+                    hide_index=True,
+                    width="stretch",
+                )
                 if converged:
                     st.success("Converged")
                 else:
@@ -685,15 +990,67 @@ try:
                 result_table(history)
     elif page in {"Least squares", "QR / Gram–Schmidt / SVD"}:
         st.header(page)
-        A = matrix_editor(key=f"{page}_matrix", default=pd.DataFrame([[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]], columns=["c1", "c2"]))
+        st.caption("Approximate b ≈ Ax by finding coefficient values x that minimize ||Ax - b||₂.")
+        st.markdown("Rows of A are observations; columns are model terms/features; b contains the observed outputs.")
+        st.subheader("Design matrix A")
+        A = matrix_editor(
+            key=f"{page}_matrix",
+            default=pd.DataFrame(
+                [[1.0, 0.0], [1.0, 1.0], [1.0, 2.0]],
+                columns=["Intercept", "x"],
+            ),
+        )
+        st.subheader("Observed values b")
         b = vector_editor(key=f"{page}_vector", default=pd.DataFrame({"b": [1.0, 2.0, 2.0]}))
-        if st.button("Run method", type="primary"):
-            if page == "Least squares": x, residuals, rank, singular = least_squares(A, b); st.write("Coefficients", x); st.metric("Rank", rank); st.metric("Residual norm", f"{np.linalg.norm(A@x-b):.3e}")
-            else:
-                method = st.selectbox("Approximation method", ["QR", "Gram–Schmidt", "SVD"], key="approximation_method")
-                if method == "QR": q, r = qr(A); st.write("Q", q); st.write("R", r)
-                elif method == "Gram–Schmidt": q, r = gram_schmidt(A); st.write("Q", q); st.write("R", r)
-                else: u, s, vh = svd(A); st.write("U", u); st.write("Singular values", s); st.write("Vᵀ", vh)
+        if page == "Least squares":
+            method = "Least squares"
+        else:
+            method = st.selectbox(
+                "Approximation method",
+                ["QR", "Gram–Schmidt", "SVD"],
+                key="approximation_method",
+            )
+        if st.button("Solve approximation", type="primary", key=f"{page}_run"):
+            x, rank, factors = solve_least_squares(A, b, method)
+            approximated = A @ x
+            residual = b - approximated
+            st.subheader("Final Answer")
+            st.latex(r"\mathbf{x} \approx " + matrix_latex(x.reshape(-1, 1), precision=DISPLAY_DIGITS))
+            st.dataframe(
+                pd.DataFrame({
+                    "Coefficient": [f"x{i + 1}" for i in range(len(x))],
+                    "Value": x,
+                }),
+                hide_index=True,
+                width="stretch",
+            )
+            metric_col, residual_col = st.columns(2)
+            metric_col.metric("Rank of A", rank)
+            residual_col.metric("Residual norm ||Ax - b||₂", f"{np.linalg.norm(residual):.3e}")
+            st.markdown("#### Observed vs. approximated values")
+            result_table([
+                {
+                    "Observation": i + 1,
+                    "Observed b": b[i],
+                    "Approximated Ax": approximated[i],
+                    "Residual b - Ax": residual[i],
+                }
+                for i in range(len(b))
+            ])
+            for name, factor in factors.items():
+                st.markdown(f"**{name}**")
+                if np.ndim(factor) == 1:
+                    factor_frame = pd.DataFrame(
+                        {name: factor},
+                        index=[f"Component {i + 1}" for i in range(len(factor))],
+                    )
+                else:
+                    factor_frame = pd.DataFrame(
+                        factor,
+                        index=[f"Row {i + 1}" for i in range(factor.shape[0])],
+                        columns=[f"Column {i + 1}" for i in range(factor.shape[1])],
+                    )
+                st.dataframe(factor_frame, width="stretch")
     elif page == "Optimization":
         st.header(page); mode = st.radio("Problem type", ["One-dimensional bounded", "Two-dimensional unconstrained"], horizontal=True)
         expression, parsed = equation_editor(
@@ -712,6 +1069,8 @@ try:
         if st.button("Optimize", type="primary"):
             if mode.startswith("One"):
                 result = bounded_minimize(make_function(expression), lo, hi)
+                st.subheader("Final Answer")
+                st.latex(rf"x^* \approx {format_number(result.x, DISPLAY_DIGITS)}, \quad f(x^*) \approx {format_number(result.fun, DISPLAY_DIGITS)}")
                 st.metric("Optimum x", format_number(result.x, DISPLAY_DIGITS))
                 st.metric("Objective", format_number(result.fun, DISPLAY_DIGITS))
                 if result.success:
@@ -721,6 +1080,8 @@ try:
                 grid = np.linspace(lo, hi, 300); plot_xy(grid, make_function(expression)(grid), "Objective function")
             else:
                 result = multivariable_minimize(make_multivariable_function(expression), [x0, y0])
+                st.subheader("Final Answer")
+                st.latex(rf"(x^*,y^*) \approx ({format_number(result.x[0], DISPLAY_DIGITS)}, {format_number(result.x[1], DISPLAY_DIGITS)}), \quad f^* \approx {format_number(result.fun, DISPLAY_DIGITS)}")
                 st.write("Optimum", [format_number(value, DISPLAY_DIGITS) for value in result.x])
                 st.metric("Objective", format_number(result.fun, DISPLAY_DIGITS))
                 if result.success:
@@ -728,11 +1089,22 @@ try:
                 else:
                     st.warning(result.message)
     elif page == "Eigenvalues":
-        st.header(page); A = matrix_editor(key="eigen_matrix", default=pd.DataFrame([[2.0, 1.0], [1.0, 2.0]], columns=["c1", "c2"])); method = st.selectbox("Eigenvalue method", ["Power iteration", "Inverse power iteration", "NumPy eigensolver"], key="eigenvalue_method")
+        st.header(page)
+        st.caption("Enter a square numeric matrix A. Rows and columns represent the same vector components.")
+        A = matrix_editor(
+            key="eigen_matrix",
+            default=pd.DataFrame(
+                [[2.0, 1.0], [1.0, 2.0]],
+                columns=["Component 1", "Component 2"],
+            ),
+        )
+        method = st.selectbox("Eigenvalue method", ["Power iteration", "Inverse power iteration", "NumPy eigensolver"], key="eigenvalue_method")
         shift = st.number_input("Shift", value=0.0) if method == "Inverse power iteration" else 0.0
         if st.button("Compute", type="primary"):
             if method == "Power iteration":
                 value, vector, history, converged = power_iteration(A)
+                st.subheader("Final Answer")
+                st.latex(rf"\lambda \approx {format_number(value, DISPLAY_DIGITS)}, \quad v \approx " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
                 st.metric("Dominant eigenvalue", f"{value:.10g}")
                 st.write("Eigenvector", vector)
                 result_table(history)
@@ -742,6 +1114,8 @@ try:
                     st.warning("Not converged")
             elif method == "Inverse power iteration":
                 value, vector, history, converged = inverse_power_iteration(A, shift=shift)
+                st.subheader("Final Answer")
+                st.latex(rf"\lambda \approx {format_number(value, DISPLAY_DIGITS)} \ \text{{near shift }}\sigma={format_number(shift, DISPLAY_DIGITS)}")
                 st.metric("Eigenvalue near shift", f"{value:.10g}")
                 st.write("Eigenvector", vector)
                 result_table(history)
@@ -750,16 +1124,22 @@ try:
                 else:
                     st.warning("Not converged")
             else:
-                values, vectors = eig(A); st.write("Eigenvalues", values); st.write("Eigenvectors", vectors)
+                values, vectors = eig(A)
+                st.subheader("Final Answer")
+                for i, (value, vector) in enumerate(zip(values, vectors.T), start=1):
+                    st.latex(rf"\lambda_{i} = {value}, \quad v_{i} = " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
+                st.write("Eigenvalues", values); st.write("Eigenvectors", vectors)
     elif page == "Computer arithmetic":
         st.header(page)
         left, right = st.columns(2)
-        operand_a = left.number_input("First operand", value=0.1, format="%.10g")
-        operand_b = right.number_input("Second operand", value=0.2, format="%.10g")
+        operand_a = left.number_input("First operand — a", value=0.1, format="%.10g")
+        operand_b = right.number_input("Second operand — b", value=0.2, format="%.10g")
         operator = st.selectbox("Operation", ["+", "-", "*", "/"], key="arithmetic_operator")
         precision = st.selectbox("Floating-point precision", ["single", "double"], key="arithmetic_precision")
         if st.button("Compute", type="primary"):
             result = floating_point_operation(operand_a, operator, operand_b, precision)
+            st.subheader("Final Answer")
+            st.latex(rf"{format_number(operand_a, DISPLAY_DIGITS)} {operator} {format_number(operand_b, DISPLAY_DIGITS)} \approx {format_number(result['approximate'], DISPLAY_DIGITS, precision_mode == 'Scientific')}")
             st.write("High-precision decimal result", result["exact"])
             st.metric(f"{precision.title()}-precision result", format_number(result["approximate"], DISPLAY_DIGITS))
             st.metric("Absolute error", "overflow" if result["absolute_error"] is None else f"{result['absolute_error']:.6g}")
@@ -771,9 +1151,11 @@ try:
             "Finite-precision arithmetic can introduce rounding error.",
         )
     elif page == "Error analysis":
-        st.header(page); exact = st.number_input("Exact value", value=1.0); approx = st.number_input("Approximation", value=.99)
+        st.header(page); exact = st.number_input("Exact or true value", value=1.0); approx = st.number_input("Approximate value", value=.99)
         if st.button("Analyze", type="primary"):
             metrics = error_metrics(exact, approx)
+            st.subheader("Final Answer")
+            st.latex(rf"|T-A| = {format_number(metrics['absolute'], DISPLAY_DIGITS)}")
             st.metric("Absolute error", f"{metrics['absolute']:.4g}")
             st.metric("Relative error", "undefined (exact value is zero)" if metrics["relative"] is None else f"{metrics['relative']:.4g}")
             st.metric("Percentage error", "undefined (exact value is zero)" if metrics["percentage"] is None else f"{metrics['percentage']:.4g}%")
@@ -784,13 +1166,17 @@ try:
             "Relative and percentage errors scale that difference by the magnitude of the exact value.",
         )
     elif page == "Rounding & truncation":
-        st.header(page); value = st.number_input("Value", value=3.1415926535, format="%.10f"); digits = st.number_input("Decimal places", min_value=0, max_value=12, value=3)
+        st.header(page); value = st.number_input("Original decimal value", value=3.1415926535, format="%.10f"); digits = st.number_input("Decimal places", min_value=0, max_value=12, value=3)
         if st.button("Compare", type="primary"):
             data = rounding_demo(value, digits)
+            sig_digits = st.number_input("Significant digits", min_value=1, max_value=15, value=4)
+            data["rounded to significant digits"] = round_significant_digits(value, int(sig_digits))
+            st.subheader("Final Answer")
+            st.latex(rf"\operatorname{{round}}(x) = {format_number(data['rounded'], int(digits))}, \quad \operatorname{{trunc}}(x) = {format_number(data['truncated'], int(digits))}")
             result_table([data])
             st.info("Rounding chooses the nearest representable decimal; truncation discards digits toward zero.")
     else:
-        st.header(page); value = st.number_input("Value", value=1.0); precision = st.selectbox("Precision", ["single", "double"], key="ieee_precision")
+        st.header(page); value = st.number_input("Decimal value", value=1.0); precision = st.selectbox("Floating-point precision", ["single", "double"], key="ieee_precision")
         if st.button("Inspect", type="primary"):
             data = ieee754(value, precision); st.json(data)
 except (ValueError, ExpressionError, FloatingPointError) as exc:

@@ -32,3 +32,29 @@ def matrix_latex(matrix, precision=8):
         for row in np.asarray(matrix)
     ]
     return r"\begin{bmatrix}" + r" \\ ".join(rows) + r"\end{bmatrix}"
+
+
+def final_answer_latex(quantity, value, precision=8, scientific=False):
+    formatted = format_number(value, precision, scientific)
+    return rf"{quantity} \approx {formatted}"
+
+
+def polynomial_latex(coefficients, variable="x", precision=8):
+    coeffs = np.asarray(coefficients, dtype=float).ravel()[::-1]
+    terms = []
+    for power, coefficient in enumerate(coeffs):
+        if abs(coefficient) < 10 ** (-precision):
+            continue
+        magnitude = format_number(abs(coefficient), precision)
+        sign = "-" if coefficient < 0 else "+"
+        if power == 0:
+            term = magnitude
+        elif power == 1:
+            term = f"{'' if abs(coefficient) == 1 else magnitude}{variable}"
+        else:
+            term = f"{'' if abs(coefficient) == 1 else magnitude}{variable}^{{{power}}}"
+        if not terms:
+            terms.append(("-" if coefficient < 0 else "") + term)
+        else:
+            terms.append(f" {sign} {term}")
+    return "P(" + variable + ") = " + ("".join(terms) if terms else "0")

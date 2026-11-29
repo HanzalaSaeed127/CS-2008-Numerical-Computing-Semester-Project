@@ -5,7 +5,9 @@ from scipy.integrate import newton_cotes as scipy_newton_cotes
 
 
 def _grid(a, b, n):
-    if b <= a or n < 1: raise ValueError("Require b > a and a positive number of subintervals.")
+    a, b = float(a), float(b)
+    if not np.isfinite([a, b]).all() or not isinstance(n, (int, np.integer)) or b <= a or n < 1:
+        raise ValueError("Require b > a and a positive number of subintervals.")
     return np.linspace(a, b, n + 1)
 
 
@@ -35,7 +37,9 @@ def simpson_three_eighths(fn, a, b, n=3):
 
 
 def gaussian(fn, a, b, points=5):
-    if points < 1: raise ValueError("Use at least one quadrature point.")
+    a, b = float(a), float(b)
+    if not np.isfinite([a, b]).all() or b <= a or not isinstance(points, (int, np.integer)) or points < 1:
+        raise ValueError("Require b > a and at least one quadrature point.")
     nodes, weights = leggauss(points); mapped = (a + b) / 2 + (b - a) / 2 * nodes
     return float((b - a) / 2 * np.dot(weights, fn(mapped))), mapped
 

@@ -15,7 +15,11 @@ _MODELS = {
 def evaluate_curve(model, x, parameters):
     if model not in _MODELS:
         raise ValueError(f"Unknown curve model: {model}.")
-    return _MODELS[model](np.asarray(x, dtype=float), *parameters)
+    x = np.asarray(x, dtype=float)
+    parameters = np.asarray(parameters, dtype=float)
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(parameters)):
+        raise ValueError("Curve-fitting inputs and parameters must contain finite numbers.")
+    return _MODELS[model](x, *parameters)
 
 
 def fit_curve(x, y, model):

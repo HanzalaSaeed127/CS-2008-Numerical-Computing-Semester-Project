@@ -4,7 +4,14 @@ from scipy.integrate import solve_ivp
 
 
 def solve_ode(fn, x0, y0, x_end, steps, method="RK4"):
-    if steps < 1 or x_end == x0: raise ValueError("Use a nonzero interval and positive step count.")
+    x0, y0, x_end = float(x0), float(y0), float(x_end)
+    if (
+        not np.isfinite([x0, y0, x_end]).all()
+        or not isinstance(steps, (int, np.integer))
+        or steps < 1
+        or x_end == x0
+    ):
+        raise ValueError("Use finite values, a nonzero interval, and positive step count.")
     h = (x_end - x0) / steps; x = np.linspace(x0, x_end, steps + 1); y = np.empty(steps + 1); y[0] = y0
     for i in range(steps):
         xi, yi = x[i], y[i]

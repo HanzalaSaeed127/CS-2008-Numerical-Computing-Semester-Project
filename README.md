@@ -9,7 +9,11 @@ Numerica is a Streamlit calculator for numerical methods. It uses Python, NumPy,
 - Integration: midpoint, trapezoidal, Simpson 1/3 and 3/8, closed Newton-Cotes, and Gauss-Legendre quadrature.
 - Finite differences and Euler, Heun, RK2, and RK4 ODE solvers.
 - Linear systems with partial pivoting, LU factorization with optional pivoting, Cholesky factorization, matrix conditioning, and Jacobi/Gauss-Seidel iteration.
-- Least squares, QR, Gram-Schmidt, SVD, bounded and multivariable optimization, and power/inverse-power eigenvalue and eigenvector approximation.
+- Least squares, QR, Gram-Schmidt, and SVD approximation with coefficient, rank,
+  residual, and observed-versus-fitted results. For approximation, enter one
+  observation per row of A, one model term per column, and matching observed
+  values in b. Also includes bounded and multivariable optimization and
+  power/inverse-power eigenvalue and eigenvector approximation.
 - Single/double precision arithmetic demonstrations, error metrics, rounding/truncation, machine limits, and IEEE-754 representation inspection.
 - Natural equation entry with implicit multiplication (`2x`, `3(x+1)`), `^` powers,
   `ln`, live SymPy validation, and rendered LaTeX previews.
@@ -70,6 +74,4 @@ Matrices are entered one row per line with comma-separated values, for example:
 ## Project structure
 
 Numerical methods are in `modules/`, the Streamlit interface is in `app.py`,
-and reusable UI components are in `ui/`.
-
-For a detailed explanation of the project, see [PROJECT_GUIDE.pdf](PROJECT_GUIDE.pdf).
+and reusable UI components are in `ui/`. Automated tests are in `tests/`.
