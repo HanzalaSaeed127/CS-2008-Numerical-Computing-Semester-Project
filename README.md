@@ -1,92 +1,84 @@
 Numerica
 
-Numerica is a simple calculator for numerical methods. It is made with Python, Streamlit, NumPy, SciPy, and SymPy.
+Numerica is a numerical methods calculator built with Python and Streamlit.
 
 What It Can Do
 
 1. Find roots with bisection, Newton-Raphson, secant, and fixed-point methods.
 
-2. Find interpolation and curve values with Lagrange, Newton divided differences, cubic splines, polynomial approximation, and curve fitting.
+2. Interpolate data and fit curves.
 
-3. Calculate integrals with midpoint, trapezoidal, Simpson, Newton-Cotes, and Gauss-Legendre methods.
+3. Calculate integrals and derivatives.
 
-4. Solve differential equations with Euler, Heun, RK2, and RK4 methods.
+4. Solve ordinary differential equations.
 
-5. Work with linear systems using partial pivoting, LU, Cholesky, Jacobi, and Gauss-Seidel methods.
+5. Solve linear systems and find eigenvalues.
 
-6. Find least squares, QR, Gram-Schmidt, and SVD results.
+6. Run least-squares and optimization methods.
 
-7. Find eigenvalues and eigenvectors with power and inverse-power methods.
+7. Explore rounding, arithmetic errors, and IEEE-754 values.
 
-8. Solve bounded and multivariable optimization problems.
+8. View plots, tables, and downloadable CSV results.
 
-9. Show arithmetic errors, rounding, truncation, machine limits, and IEEE-754 values.
-
-10. Enter equations in a simple form. Examples include 2x, 3(x+1), and x^3 - x - 2.
-
-11. Show plots, tables, and results that you can download as CSV files.
+9. Enter equations such as 2x, 3(x + 1), and x^3 - x - 2.
 
 Setup on Windows
 
-1. Open PowerShell in the project folder.
+For guided setup, double-click Check and Install Requirements.bat and choose an option.
 
-2. Create a virtual environment.
+1. Check Python and project packages.
 
-python -m venv .venv
+2. Install Python 3.12 if Python 3.10 or newer is not found.
 
-3. Install the required packages.
+3. Create .venv and install project packages. Python 3.10 or newer must already be installed.
 
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+4. Install Python if needed, then install all project packages. This is recommended for a new computer.
 
-4. Start the app.
+5. Exit.
 
-.venv\Scripts\python.exe -m streamlit run app.py
+Python installation uses winget. If winget is unavailable, install Python manually and run the file again. The first setup needs an internet connection.
 
-5. Open the app in a browser.
+After setup, open app.py in VS Code and click Run Python File. The app starts in your browser. You can also double-click run_app.bat or run this command from PowerShell:
 
-http://localhost:8501
+python app.py
 
-You can also double-click run_app.bat.
+Later runs reuse .venv and reinstall packages only when requirements.txt changes.
 
 Run Tests
 
-Run this command to test the project.
+After setup, run this command:
 
 .venv\Scripts\python.exe -m pytest -q
 
 Portable Windows Package
 
-1. Open the latest release page.
+1. Download the latest release:
 
 https://github.com/HanzalaSaeed127/CS-2008-Numerical-Computing-Semester-Project/releases
 
-2. Download the latest Numerica-Portable-Windows.zip file.
+2. Extract the ZIP file.
 
-3. Extract the downloaded ZIP file.
+3. Double-click Start Numerica.bat.
 
-4. Double-click Start Numerica.bat.
+4. If the browser does not open automatically, visit http://localhost:8501.
 
-5. Open http://localhost:8501 in the browser if it does not open automatically.
-
-Python and all needed packages are already included. You do not need to install or set up anything. This package works on 64-bit Windows.
+The portable package includes Python and the required packages. It runs on 64-bit Windows without separate setup.
 
 Create an Updated Release
 
-1. Save and commit the latest project changes.
+1. Commit the latest project changes.
 
-2. Create a new version tag.
+2. Create and push a version tag:
 
 git tag v1.0.1
 
-3. Push the tag to GitHub.
-
 git push origin v1.0.1
 
-GitHub will build the portable package and add it to the release.
+GitHub builds the portable package and adds it to the release.
 
 Expression Examples
 
-Use x or x and y in equations.
+Use x, or x and y, in equations.
 
 1. x^3 - x - 2
 
@@ -98,11 +90,11 @@ Use x or x and y in equations.
 
 5. y - x^2 + 1
 
-You can use trigonometric functions, exp, log, ln, sqrt, abs, pi, and e.
+Supported functions and constants include trigonometric functions, exp, log, ln, sqrt, abs, pi, and e.
 
 Matrix Format
 
-Enter one matrix row on each line. Put commas between values.
+Enter one row per line with comma-separated values.
 
 4,1
 
@@ -114,6 +106,6 @@ Project Folders
 
 2. app.py is the main app.
 
-3. ui contains the reusable interface parts.
+3. ui contains reusable interface components.
 
-4. tests contains the automated tests.
+4. tests contains automated tests.

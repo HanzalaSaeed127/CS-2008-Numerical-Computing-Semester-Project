@@ -1,6 +1,46 @@
 """Numerica's Streamlit interface: shared widgets, page routing, and result views."""
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and "streamlit" not in sys.modules:
+    import hashlib
+    import subprocess
+    from pathlib import Path
+
+    project_root = Path(__file__).resolve().parent
+    venv_dir = project_root / ".venv"
+    venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    requirements = project_root / "requirements.txt"
+    requirements_marker = venv_dir / ".requirements.sha256"
+
+    if not venv_python.exists():
+        print("Creating the project virtual environment...")
+        subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
+
+    requirements_hash = hashlib.sha256(requirements.read_bytes()).hexdigest()
+    if not requirements_marker.exists() or requirements_marker.read_text().strip() != requirements_hash:
+        print("Installing project dependencies...")
+        subprocess.run(
+            [str(venv_python), "-m", "pip", "install", "-r", str(requirements)],
+            check=True,
+        )
+        requirements_marker.write_text(requirements_hash)
+
+    print("Starting Numerica in your browser...")
+    raise SystemExit(
+        subprocess.run(
+            [
+                str(venv_python),
+                "-m",
+                "streamlit",
+                "run",
+                str(Path(__file__).resolve()),
+            ],
+            cwd=project_root,
+        ).returncode
+    )
+
 import numpy as np
 import pandas as pd
 import streamlit as st

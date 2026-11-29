@@ -1,6 +1,5 @@
 {
-    // Keep interpreter selection and pytest discovery scoped to this workspace.
-    "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+    // Let VS Code discover an installed Python; app.py creates the project environment on first run.
     "python.terminal.activateEnvironment": true,
     "python.testing.pytestEnabled": true,
     "python.testing.pytestArgs": [
