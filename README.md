@@ -6,21 +6,19 @@ What It Can Do
 
 1. Find roots with bisection, Newton-Raphson, secant, and fixed-point methods.
 
-2. Interpolate data and fit curves.
+2. Interpolate data with Lagrange, Newton divided differences, Gauss forward interpolation, cubic splines, and Hermite interpolation, then fit curves.
 
-3. Calculate integrals and derivatives.
+3. Calculate integrals, forward first derivatives, and central second derivatives.
 
-4. Solve ordinary differential equations.
+4. Solve ordinary differential equations with the RK2 midpoint method.
 
-5. Solve linear systems and find eigenvalues.
-
-6. Run least-squares and optimization methods.
-
+5. Solve linear systems with no, partial, or complete pivoting; factor matrices with LU or Cholesky; and find eigenvalues directly.
+6. Run least-squares and factor-based approximation methods.
 7. Explore rounding, arithmetic errors, and IEEE-754 values.
+8. View consistently styled dark-theme plots, editable tables, and downloadable CSV results.
+9. Enter equations such as 2x, 3(x + 1), and x^3 - x - 2; unsupported or undefined real-valued inputs are reported with correction guidance.
 
-8. View plots, tables, and downloadable CSV results.
-
-9. Enter equations such as 2x, 3(x + 1), and x^3 - x - 2.
+The calculator includes **45 selectable calculation configurations**: root finding (4), interpolation and curve fitting (10), integration (6), differentiation and ODEs (3), linear algebra (10), approximation (4), eigenvalues (1), and arithmetic/error analysis (7). Graph settings and comparison views are not counted.
 
 Setup on Windows
 
@@ -41,6 +39,8 @@ Python installation uses winget. If winget is unavailable, install Python manual
 After setup, open app.py in VS Code and click Run Python File. The app starts in your browser. You can also double-click run_app.bat or run this command from PowerShell:
 
 python app.py
+
+Alternatively, run `.\run_app.ps1` from PowerShell.
 
 Later runs reuse .venv and reinstall packages only when requirements.txt changes.
 
@@ -102,10 +102,7 @@ Enter one row per line with comma-separated values.
 
 Project Folders
 
-1. modules contains the numerical methods.
-
+1. modules contains the numerical methods and shared sampling, plotting, and input-validation helpers.
 2. app.py is the main app.
-
 3. ui contains reusable interface components.
-
-4. tests contains automated tests.
+4. tests contains numerical, graph/animation, and Streamlit route tests.

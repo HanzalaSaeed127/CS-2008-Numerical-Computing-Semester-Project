@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import curve_fit
+import warnings
 
 
 # Each model uses parameters (a,b), with the equation interpreted below.
@@ -22,7 +23,14 @@ def evaluate_curve(model, x, parameters):
     parameters = np.asarray(parameters, dtype=float)
     if not np.all(np.isfinite(x)) or not np.all(np.isfinite(parameters)):
         raise ValueError("Curve-fitting inputs and parameters must contain finite numbers.")
-    return _MODELS[model](x, *parameters)
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            result = np.asarray(_MODELS[model](x, *parameters), dtype=float)
+    except FloatingPointError as exc:
+        raise ValueError(f"{model} curve evaluation overflowed or left its real-valued domain.") from exc
+    if not np.all(np.isfinite(result)):
+        raise ValueError(f"{model} curve evaluation produced non-finite values.")
+    return result
 
 
 def fit_curve(x, y, model):
@@ -56,8 +64,10 @@ def fit_curve(x, y, model):
 
     # Transformed least squares gives curve_fit a useful initial parameter estimate.
     try:
-        parameters, _ = curve_fit(_MODELS[model], x, y, p0=initial, maxfev=20000)
-    except (RuntimeError, ValueError) as exc:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            parameters, _ = curve_fit(_MODELS[model], x, y, p0=initial, maxfev=20000)
+    except (RuntimeError, ValueError, RuntimeWarning, FloatingPointError) as exc:
         raise ValueError(f"{model} curve fitting failed: {exc}") from exc
 
     fitted = evaluate_curve(model, x, parameters)

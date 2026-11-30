@@ -2,24 +2,37 @@
 from __future__ import annotations
 
 import pandas as pd
+import numpy as np
 import streamlit as st
 
 
-def points_editor(key="points", default=None):
+def points_editor(
+    key="points",
+    default=None,
+    x_label="x",
+    y_label="y",
+    caption="Enter data points: x is the input/independent value and y is its measured or known output.",
+):
     """Edit paired x/y data and return its columns as two numeric NumPy arrays."""
     if default is None:
         default = pd.DataFrame({"x": [0.0, 1.0, 2.0, 3.0], "y": [1.0, 2.0, 5.0, 10.0]})
-    st.caption("Enter data points: x is the input/independent value and y is its measured or known output.")
+    st.caption(caption)
     value = st.data_editor(
         default, num_rows="dynamic", width="stretch", key=key,
-        column_config={"x": st.column_config.NumberColumn("x", required=True),
-                       "y": st.column_config.NumberColumn("y", required=True)},
+        column_config={"x": st.column_config.NumberColumn(x_label, required=True),
+                       "y": st.column_config.NumberColumn(y_label, required=True)},
     )
     if value.isna().any().any():
         raise ValueError("Complete every x and y cell before calculating.")
     if len(value) < 2:
         raise ValueError("Enter at least two data points.")
-    return value[["x", "y"]].to_numpy(dtype=float).T
+    try:
+        points = value[["x", "y"]].to_numpy(dtype=float).T
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Data-point x and y entries must be numeric.") from exc
+    if not points.size or not np.isfinite(points).all():
+        raise ValueError("Data-point x and y entries must be finite numbers.")
+    return points
 
 
 def matrix_editor(key="matrix", default=None):
@@ -31,9 +44,14 @@ def matrix_editor(key="matrix", default=None):
     if value.empty or value.isna().any().any():
         raise ValueError("Complete every matrix cell before calculating.")
     try:
-        return value.to_numpy(dtype=float)
+        matrix = value.to_numpy(dtype=float)
     except (TypeError, ValueError) as exc:
         raise ValueError("Matrix cells must be numeric.") from exc
+    if matrix.ndim != 2 or not matrix.shape[0] or not matrix.shape[1]:
+        raise ValueError("A matrix must contain at least one row and one column.")
+    if not np.isfinite(matrix).all():
+        raise ValueError("Matrix entries must be finite numbers.")
+    return matrix
 
 
 def vector_editor(key="vector", default=None):
@@ -44,4 +62,10 @@ def vector_editor(key="vector", default=None):
     value = st.data_editor(default, num_rows="dynamic", width="stretch", key=key)
     if value.empty or value.isna().any().any():
         raise ValueError("Complete every vector cell before calculating.")
-    return value.iloc[:, 0].to_numpy(dtype=float)
+    try:
+        vector = value.iloc[:, 0].to_numpy(dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Vector entries must be numeric.") from exc
+    if not np.isfinite(vector).all():
+        raise ValueError("Vector entries must be finite numbers.")
+    return vector

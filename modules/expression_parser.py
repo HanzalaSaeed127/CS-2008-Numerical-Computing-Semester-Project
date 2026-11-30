@@ -54,6 +54,12 @@ def parse_expression(expression: str, variables: tuple[str, ...] = ("x",)) -> sp
         raise ExpressionError(f"Invalid expression: {exc}") from exc
     if parsed.free_symbols - set(symbols.values()):
         raise ExpressionError(f"Only these variables are allowed: {', '.join(variables)}.")
+    if parsed.has(sp.zoo, sp.nan, sp.oo, -sp.oo):
+        raise ExpressionError("The expression contains an undefined constant or division by zero.")
+    if parsed.is_real is False:
+        raise ExpressionError(
+            "The expression is complex-valued; the selected numerical methods require real-valued expressions."
+        )
     return parsed
 
 
@@ -62,14 +68,35 @@ def make_function(expression: str, variables: tuple[str, ...] = ("x",)) -> Calla
     parsed = parse_expression(expression, variables)
     symbols = [sp.Symbol(name, real=True) for name in variables]
     fn = sp.lambdify(symbols, parsed, modules=["numpy"])
+    tangent_cosines = [
+        sp.lambdify(symbols, sp.cos(tangent.args[0]), modules=["numpy"])
+        for tangent in parsed.atoms(sp.tan)
+    ]
 
     def evaluate(*values):
         """Evaluate input values while converting numerical domain failures to ExpressionError."""
         try:
+            for cosine in tangent_cosines:
+                cosine_value = np.asarray(cosine(*values), dtype=float)
+                if np.any(np.abs(cosine_value) <= 1e-12):
+                    raise ExpressionError(
+                        "The tangent function is undefined where its cosine denominator is zero."
+                    )
             # Convert divide-by-zero, overflow, and invalid floating-point operations to clear input errors.
             with np.errstate(all="raise"):
-                result = np.asarray(fn(*values), dtype=float)
-        except (TypeError, ValueError, ZeroDivisionError, OverflowError, FloatingPointError) as exc:
+                raw_result = np.asarray(fn(*values))
+                if np.iscomplexobj(raw_result):
+                    raise ExpressionError(
+                        "This calculation uses real-valued methods; the expression produced a complex value."
+                    )
+                result = np.asarray(raw_result, dtype=float)
+        except ExpressionError:
+            raise
+        except ZeroDivisionError as exc:
+            raise ExpressionError(
+                "Division by zero: the expression is undefined at this evaluation point."
+            ) from exc
+        except (TypeError, ValueError, OverflowError, FloatingPointError) as exc:
             raise ExpressionError(f"Expression could not be evaluated: {exc}") from exc
         if not np.all(np.isfinite(result)):
             raise ExpressionError("The expression produced a non-finite value.")

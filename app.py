@@ -51,18 +51,20 @@ import sympy as sp
 from modules.expression_parser import ExpressionError, make_function, derivative
 from modules.roots import bisection, fixed_point, newton, secant
 from modules.interpolation import lagrange, newton_divided_difference, cubic_spline, polynomial_fit
+from modules.hermite import hermite_interpolation
+from modules.gauss_forward import gauss_forward
+from modules.input_validation import parse_matrix, parse_numbers
 from modules.curve_fitting import fit_curve, evaluate_curve
 from modules.integration import midpoint, trapezoidal, simpson, simpson_three_eighths, gaussian, newton_cotes
 from modules.differentiation import finite_difference
-from modules.ode_solvers import solve_ode, solve_ode_scipy
+from modules.ode_solvers import solve_ode
 from modules.linear_algebra import (
-    cholesky, condition_number, gaussian_elimination_detailed,
+    cholesky, condition_number, gaussian_elimination_report,
     iterative_solve, lu_factor_pivoted, parse_linear_system,
-    solve_cholesky_factors, solve_lu_factors,
+    solve_cholesky_factors, solve_lu_factors, lu_factor_complete, solve_lu_complete,
 )
 from modules.approximation import solve_least_squares
-from modules.optimization import bounded_minimize, multivariable_minimize, make_multivariable_function
-from modules.eigenvalues import power_iteration, inverse_power_iteration, eig
+from modules.eigenvalues import eig
 from modules.arithmetic_errors import (
     error_metrics,
     floating_point_operation,
@@ -78,6 +80,7 @@ from modules.formatting import (
     final_answer_latex,
     polynomial_latex,
 )
+from modules.plotting import apply_plot_theme, break_discontinuities, evaluate_function_samples, themed_plot
 from ui.equation_editor import equation_editor
 from ui.data_tables import points_editor, matrix_editor, vector_editor
 
@@ -128,24 +131,6 @@ button:not([kind="primary"]):hover { transform:translateY(-1px); border-color:#6
 DISPLAY_PRECISION = {"4 decimals": 4, "6 decimals": 6, "8 decimals": 8, "10 decimals": 10, "Scientific": 8}
 precision_mode = st.sidebar.selectbox("Display precision", list(DISPLAY_PRECISION), index=2)
 DISPLAY_DIGITS = DISPLAY_PRECISION[precision_mode]
-
-def parse_numbers(text, name="values"):
-    """Parse comma/semicolon-separated numeric values for point and evaluation inputs."""
-    try:
-        values = [float(v.strip()) for v in text.replace(";", ",").split(",") if v.strip()]
-    except ValueError as exc:
-        raise ValueError(f"{name} must contain comma-separated numbers.") from exc
-    if not values: raise ValueError(f"Enter at least one value for {name}.")
-    return np.array(values)
-
-def parse_matrix(text):
-    """Parse a text matrix with one comma-separated row per line."""
-    try:
-        rows = [[float(v.strip()) for v in row.split(",")] for row in text.strip().splitlines() if row.strip()]
-    except ValueError as exc:
-        raise ValueError("Matrix entries must be numeric and comma-separated by row.") from exc
-    if not rows or len({len(row) for row in rows}) != 1: raise ValueError("Matrix rows must have equal length.")
-    return np.array(rows, dtype=float)
 
 def system_variable_names(size):
     """Give matrix columns readable variable names for displayed linear systems."""
@@ -208,70 +193,26 @@ def linear_system_input(page, default_matrix, default_rhs, default_equations, in
             st.subheader("Right-hand-side vector b")
             st.caption("The values on the right side of the system A x = b.")
             b = vector_editor(key=f"{page}_vector", default=default_rhs)
+    if include_rhs and b is not None and len(b) != A.shape[0]:
+        raise ValueError(
+            f"Dimension mismatch: matrix A has {A.shape[0]} equation row(s), "
+            f"but vector b has {len(b)} value(s). Enter one b value per row."
+        )
     return A, b, variables
 
 
 def show_error(exc):
     """Present expected input/calculation errors without a success-shaped fallback."""
-    st.error(str(exc))
+    message = str(exc)
+    st.error(f"Error: {message}")
+    st.caption(f"Cause: The calculation cannot continue because {message[0].lower() + message[1:]}")
+    st.info("How to correct it: Update the named expression, value, or method setting above, then run the calculation again. Your other inputs are preserved.")
 
 def plot_xy(x, y, title, xlabel="x", ylabel="y", scatter=None):
     """Render a shared interactive plot, optionally overlaying input or comparison points."""
     x, y = np.asarray(x), np.asarray(y)
     figure = themed_plot(x, y, title, xlabel, ylabel, scatter)
-    st.plotly_chart(figure, width="stretch", config={"displaylogo": False})
-
-def themed_plot(
-    x, y, title, xlabel="x", ylabel="y", scatter=None, marker_labels=None,
-    x_range=None, y_range=None, animation_duration_ms=1000,
-):
-    """Build the app's animated Plotly line chart with optional highlighted points."""
-    x, y = np.asarray(x), np.asarray(y)
-    figure = go.Figure()
-    figure.add_trace(go.Scatter(x=[], y=[], mode="lines", name="Computed", line={"color": "#5de5cb", "width": 3}))
-    if scatter is not None:
-        figure.add_trace(go.Scatter(x=[], y=[], mode="markers+text" if marker_labels else "markers",
-                                    text=marker_labels, textposition="top center",
-                                    name="Roots" if marker_labels else "Data",
-                                    marker={"color": "#ffb86b", "size": 10}))
-    # Animate progressively longer prefixes instead of recalculating the curve.
-    frame_indices = np.unique(np.linspace(2, len(x), 31, dtype=int))
-    frames = [
-        go.Frame(
-            data=[
-                go.Scatter(x=x[:index], y=y[:index], mode="lines", line={"color": "#5de5cb", "width": 3}),
-                *([go.Scatter(x=scatter[0], y=scatter[1],
-                              text=marker_labels, textposition="top center",
-                              mode="markers+text" if marker_labels else "markers",
-                              marker={"color": "#ffb86b", "size": 8})] if scatter is not None else []),
-            ],
-            traces=list(range(2 if scatter is not None else 1)),
-            name=str(index),
-        )
-        for index in frame_indices
-    ]
-    figure.frames = frames
-    figure.update_layout(
-        title=title, xaxis_title=xlabel, yaxis_title=ylabel,
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(12,17,42,.72)",
-        font={"color": "#eaf0ff"}, hovermode="x unified",
-        margin={"l": 45, "r": 20, "t": 55, "b": 45},
-        xaxis={"gridcolor": "rgba(151,168,230,.16)", "zerolinecolor": "#91a8ff", "zerolinewidth": 2,
-               "showline": True, "linecolor": "rgba(151,168,230,.5)"},
-        yaxis={"gridcolor": "rgba(151,168,230,.16)", "zerolinecolor": "#91a8ff", "zerolinewidth": 2,
-               "showline": True, "linecolor": "rgba(151,168,230,.5)"},
-        updatemenus=[{"type": "buttons", "showactive": False, "x": .5, "xanchor": "center", "y": 1.16,
-                      "buttons": [{"label": "▶ Draw", "method": "animate",
-                                   "args": [None, {"frame": {
-                                       "duration": animation_duration_ms / max(1, len(frames)),
-                                       "redraw": False, "easing": "linear"},
-                                                   "transition": {"duration": 0}, "fromcurrent": True}]}]}],
-    )
-    if x_range is not None:
-        figure.update_xaxes(range=x_range)
-    if y_range is not None:
-        figure.update_yaxes(range=y_range)
-    return figure
+    st.plotly_chart(figure, width="stretch", theme=None, config={"displaylogo": False})
 
 def root_convergence_plot(histories):
     """Compare iteration histories while retaining each method's own error metric."""
@@ -286,17 +227,12 @@ def root_convergence_plot(histories):
         ))
     figure.update_layout(
         title="Error by iteration",
-        xaxis_title="Iteration",
-        yaxis_title="Error",
         yaxis_type="log",
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(12,17,42,.72)",
-        font={"color": "#eaf0ff"}, hovermode="x unified",
+        hovermode="x unified",
         margin={"l": 55, "r": 20, "t": 55, "b": 45},
-        xaxis={"gridcolor": "rgba(151,168,230,.16)", "zerolinecolor": "#91a8ff"},
-        yaxis={"gridcolor": "rgba(151,168,230,.16)", "zerolinecolor": "#91a8ff"},
         legend={"title": {"text": "Method"}},
     )
-    return figure
+    return apply_plot_theme(figure, "Iteration", "Error")
 
 def result_table(rows):
     """Show a precision-formatted table and let the reader download the same rows as CSV."""
@@ -403,7 +339,7 @@ def render_root_comparison():
             result_table(results)
             st.plotly_chart(
                 root_convergence_plot(histories),
-                width="stretch", config={"displaylogo": False},
+                width="stretch", theme=None, config={"displaylogo": False},
             )
             st.caption("Each line shows how the method's error changes over its iterations. Lower values indicate a closer approximation.")
 
@@ -411,12 +347,12 @@ def render_root_comparison():
 st.sidebar.markdown("## NUMERICA")
 sections = {
     "Root finding": ["Bisection", "Newton–Raphson", "Secant", "Fixed-point"],
-    "Interpolation & fitting": ["Interpolation", "Polynomial fit", "Curve fitting"],
+    "Interpolation & fitting": ["Interpolation", "Hermite interpolation", "Polynomial fit", "Curve fitting"],
     "Integration": ["Midpoint", "Trapezoidal", "Simpson 1/3", "Simpson 3/8", "Newton–Cotes", "Gauss–Legendre"],
     "Differentiation & ODE": ["Finite differences", "ODE solvers"],
     "Linear algebra": ["Linear systems", "Factorizations", "Iterative solvers", "Condition number"],
     "Approximation": ["Least squares", "QR / Gram–Schmidt / SVD"],
-    "Optimization & eigen": ["Optimization", "Eigenvalues"],
+    "Eigenvalues": ["Eigenvalues"],
     "Arithmetic": ["Computer arithmetic", "Error analysis", "Rounding & truncation", "IEEE 754"],
 }
 section_pages = {"Integration": "Numerical integration"}
@@ -480,7 +416,7 @@ try:
     if page == "Graph Setting":
         # This page plots only after explicit user action so expression errors stay visible.
         st.header("Graph Setting")
-        st.caption("Configure the graph view, then press Plot. The curve stays hidden until you press Draw.")
+        st.caption("Configure the graph view, then press Plot. The complete curve is shown immediately; use Draw to animate it.")
         expression, parsed = equation_editor("f(x)", "sin(x) * exp(-x/4)", key="graphing_f",
                                               examples=["sin(x) * exp(-x/4)", "x^2 - 2x", "exp(-x^2)"])
         left, right = st.columns(2)
@@ -499,14 +435,23 @@ try:
             if not auto_y and y_min >= y_max:
                 raise ValueError("Minimum y must be smaller than maximum y.")
             grid = np.linspace(lo, hi, points)
-            values = make_function(expression)(grid)
-            st.plotly_chart(themed_plot(
-                grid, values, "Function plot",
-                x_range=(lo, hi), y_range=None if auto_y else (y_min, y_max),
-                animation_duration_ms=1000,
-            ), width="stretch",
-                            config={"displaylogo": False})
-            st.caption("Use the centered ▶ Draw control above the chart to animate the curve.")
+            values, invalid_count = evaluate_function_samples(make_function(expression), grid)
+            values, discontinuity_count = break_discontinuities(values)
+            if not np.any(np.isfinite(values)):
+                st.warning("No finite values were found in this plotting interval. Choose a domain where the function is defined.")
+            else:
+                st.plotly_chart(themed_plot(
+                    grid, values, "Function plot",
+                    x_range=(lo, hi), y_range=None if auto_y else (y_min, y_max),
+                    animation_duration_ms=1000,
+                ), width="stretch", theme=None, config={"displaylogo": False})
+                skipped = invalid_count + discontinuity_count
+                if skipped:
+                    st.warning(
+                        f"The graph contains {skipped} masked sample(s) near undefined values or a likely vertical asymptote; "
+                        "the curve is broken there rather than connected across the gap."
+                    )
+            st.caption("Use the left-aligned ▶ Draw control above the chart to animate the curve.")
         explanation("Graph Setting", "Set a wider x range or choose a manual y range to avoid excessive zoom. Plotly's interactive zoom remains available after drawing.")
 
     elif page == "Method comparison":
@@ -555,7 +500,7 @@ try:
             result_table(results)
             st.info("Relative error is measured against the reference root you entered.")
             st.plotly_chart(root_convergence_plot(histories),
-                            width="stretch", config={"displaylogo": False})
+                            width="stretch", theme=None, config={"displaylogo": False})
             st.caption("Each line shows how the method's error changes over its iterations. Lower values indicate a closer approximation.")
         explanation("Method comparison", "Use the same equation and interval for both methods. Enter a known root if you want to compare the errors.")
 
@@ -610,11 +555,85 @@ try:
         explanation(page, "Iterative root-finding methods seek an x for which **f(x) = 0**. Convergence is reported only when the requested tolerance is met.")
         render_root_comparison()
 
-    elif page in {"Interpolation", "Polynomial fit"}:
+    elif page in {"Interpolation", "Hermite interpolation", "Polynomial fit"}:
         # Interpolation evaluates through supplied nodes; polynomial fitting minimizes residuals.
-        st.header(page);         x, y = points_editor(key=f"{page}_points")
-        if page == "Interpolation":
-            method = st.selectbox("Interpolation method", ["Lagrange", "Newton divided difference", "Cubic spline"], key="interpolation_method")
+        st.header(page)
+        if page == "Hermite interpolation":
+            x, y = np.array([0.0, 1.0]), np.array([1.0, 2.0])
+        elif page == "Interpolation":
+            method = st.selectbox(
+                "Interpolation method",
+                ["Lagrange", "Newton divided difference", "Cubic spline", "Gauss Forward Interpolation"],
+                key="interpolation_method",
+            )
+            if method == "Gauss Forward Interpolation":
+                x, y = points_editor(
+                    key="gauss_forward_points",
+                    x_label="x node",
+                    y_label="f(x)",
+                    caption="Enter equally spaced x nodes and their known function values f(x).",
+                )
+            else:
+                x, y = points_editor(key=f"{page}_points")
+        else:
+            x, y = points_editor(key=f"{page}_points")
+        if page == "Hermite interpolation":
+            derivative_frame = st.data_editor(
+                pd.DataFrame({"x": x, "f(x)": y, "f'(x)": [0.0, 3.0]}),
+                num_rows="dynamic",
+                width="stretch",
+                key="hermite_table",
+                column_config={
+                    "x": st.column_config.NumberColumn("x", required=True),
+                    "f(x)": st.column_config.NumberColumn("f(x)", required=True),
+                    "f'(x)": st.column_config.NumberColumn("f'(x)", required=True),
+                },
+            )
+            if derivative_frame.isna().any().any():
+                raise ValueError("Missing Hermite derivative value: complete every f'(x) cell.")
+            try:
+                hx = derivative_frame["x"].to_numpy(dtype=float)
+                hy = derivative_frame["f(x)"].to_numpy(dtype=float)
+                hprime = derivative_frame["f'(x)"].to_numpy(dtype=float)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Hermite table entries must be numeric.") from exc
+            points_text = st.text_input("Evaluation point or points — x*", "0.5")
+            if st.button("Run Hermite interpolation", type="primary", key="hermite_run"):
+                evaluation_points = parse_numbers(points_text, "Hermite evaluation points")
+                result = hermite_interpolation(hx, hy, hprime, evaluation_points)
+                st.subheader("Final Answer")
+                for point, value in zip(evaluation_points, result["values"]):
+                    st.latex(final_answer_latex(f"H({format_number(point, DISPLAY_DIGITS)})", value, DISPLAY_DIGITS, precision_mode == "Scientific"))
+                with st.expander("Show Hermite interpolation work", expanded=True):
+                    st.markdown("**Original data points**")
+                    st.dataframe(pd.DataFrame({"x": hx, "f(x)": hy, "f'(x)": hprime}), hide_index=True)
+                    st.markdown("**Repeated-node sequence**")
+                    st.write(result["nodes"])
+                    st.markdown("**Hermite divided-difference table**")
+                    table = result["table"]
+                    labels = ["z"] + [f"Order {i}" for i in range(len(hx) * 2)]
+                    st.dataframe(pd.DataFrame(table[:, :], columns=labels[:table.shape[1]]), hide_index=True)
+                    st.markdown("**Hermite coefficients**")
+                    st.write(result["coefficients"])
+                    st.markdown("**Newton-form polynomial**")
+                    terms = []
+                    for i, coefficient in enumerate(result["coefficients"]):
+                        prefix = "H(x) = " if i == 0 else " + "
+                        product = "".join(f"(x - {node:.8g})" for node in result["nodes"][:i])
+                        terms.append(f"{prefix}{coefficient:.8g}{product}")
+                    st.latex("".join(terms))
+                    st.markdown("**Expanded Hermite polynomial**")
+                    st.latex(
+                        polynomial_latex(result["polynomial_coefficients"], "x", DISPLAY_DIGITS)
+                        .replace("P(x)", "H(x)", 1)
+                    )
+                    st.markdown("**Evaluation at requested points**")
+                    result_table([{"x": point, "H(x)": value} for point, value in zip(evaluation_points, result["values"])])
+                grid = np.linspace(min(hx), max(hx), 300)
+                grid_values = hermite_interpolation(hx, hy, hprime, grid)["values"]
+                plot_xy(grid, grid_values, "Hermite interpolation polynomial", scatter=(hx, hy))
+            explanation("Hermite interpolation", "Hermite interpolation uses both function values and first derivatives. Repeated nodes represent derivative information in the Newton divided-difference table.")
+        elif page == "Interpolation":
             spline_boundary = None
             if method == "Cubic spline":
                 spline_boundary = st.selectbox(
@@ -622,22 +641,77 @@ try:
                     ["not-a-knot", "natural", "clamped"],
                     key="spline_boundary",
                 )
-            points = st.text_input("Evaluation points — x*", "0, 0.5, 1, 1.5, 2, 2.5, 3")
+            points = st.text_input(
+                "Evaluation points — x*",
+                "0, 0.5, 1, 1.5, 2, 2.5, 3",
+                key="interpolation_points",
+            )
             st.caption("Enter one or more values; interpolation uses the original data points as nodes.")
-            if st.button("Run method", type="primary"):
+            if st.button("Run method", type="primary", key="interpolation_run"):
                 q = parse_numbers(points, "evaluation points")
                 if method == "Lagrange": values = lagrange(x, y, q)
                 elif method == "Cubic spline": values = cubic_spline(x, y, q, spline_boundary)
+                elif method == "Gauss Forward Interpolation":
+                    gauss_result = gauss_forward(x, y, q)
+                    values = gauss_result["values"]
                 else: values, coeff = newton_divided_difference(x, y, q)
                 st.subheader("Final Answer")
                 for point, value in zip(q, values):
                     st.latex(final_answer_latex(f"P({format_number(point, DISPLAY_DIGITS)})", value, DISPLAY_DIGITS, precision_mode == "Scientific"))
-                result_table([{"x": a, "y": b} for a, b in zip(q, values)]); plot_xy(q, values, method, scatter=(x, y))
+                result_table([{"x": a, "y": b} for a, b in zip(q, values)])
+                if method == "Gauss Forward Interpolation":
+                    st.metric("Step size h", format_number(gauss_result["h"], DISPLAY_DIGITS))
+                    with st.expander("Gauss forward interpolation calculations", expanded=True):
+                        difference_columns = ["f(x)"] + [f"Δ^{order} f" for order in range(1, len(x))]
+                        difference_frame = pd.DataFrame(
+                            gauss_result["difference_table"],
+                            columns=difference_columns,
+                        )
+                        difference_frame.insert(0, "x node", x)
+                        st.markdown("**Complete finite-difference table**")
+                        st.dataframe(difference_frame, hide_index=True)
+                        st.latex(
+                            r"P(x)=f_0+u\Delta f_0+\frac{u(u-1)}{2!}\Delta^2 f_{-1}"
+                            r"+\frac{u(u-1)(u+1)}{3!}\Delta^3 f_{-1}+\cdots"
+                        )
+                        for point, parameter, terms in zip(q, gauss_result["u"], gauss_result["terms"]):
+                            st.markdown(f"**At x = {format_number(point, DISPLAY_DIGITS)}**")
+                            st.latex(
+                                rf"u=\frac{{x-x_0}}{{h}}="
+                                rf"\frac{{{format_number(point, DISPLAY_DIGITS)}-"
+                                rf"{format_number(gauss_result['x0'], DISPLAY_DIGITS)}}}"
+                                rf"{{{format_number(gauss_result['h'], DISPLAY_DIGITS)}}}"
+                                rf"={format_number(parameter, DISPLAY_DIGITS)}"
+                            )
+                            st.dataframe(pd.DataFrame([
+                                {
+                                    "Order": term["order"],
+                                    "Gauss factor": f"{term['factor']}/{term['order']}!",
+                                    "Difference at x": term["difference_x"],
+                                    "Difference value": term["difference"],
+                                    "Coefficient": term["coefficient"],
+                                    "Term contribution": term["contribution"],
+                                }
+                                for term in terms
+                            ]), hide_index=True)
+                    grid = np.linspace(min(x), max(x), 300)
+                    curve = gauss_forward(x, y, grid)["values"]
+                    plot_xy(
+                        grid,
+                        curve,
+                        method,
+                        scatter=(np.concatenate((x, q)), np.concatenate((y, values))),
+                    )
+                else:
+                    plot_xy(q, values, method, scatter=(x, y))
             explanation("Interpolation", "Interpolation methods estimate values between known data points.")
             if comparison_button("interpolation"):
                 st.subheader("Compare interpolation methods")
                 compare_a, compare_b = st.columns(2)
-                interpolation_methods = ["Lagrange", "Newton divided difference", "Cubic spline"]
+                interpolation_methods = [
+                    "Lagrange", "Newton divided difference", "Cubic spline",
+                    "Gauss Forward Interpolation",
+                ]
                 method_a = compare_a.selectbox("Method 1", interpolation_methods, key="interpolation_compare_a")
                 method_b = compare_b.selectbox("Method 2", interpolation_methods, index=1, key="interpolation_compare_b")
                 if st.button("Compare interpolation results", type="primary", key="interpolation_compare_run"):
@@ -650,6 +724,8 @@ try:
                             candidate_values = lagrange(x, y, q_compare)
                         elif candidate == "Cubic spline":
                             candidate_values = cubic_spline(x, y, q_compare)
+                        elif candidate == "Gauss Forward Interpolation":
+                            candidate_values = gauss_forward(x, y, q_compare)["values"]
                         else:
                             candidate_values = newton_divided_difference(x, y, q_compare)[0]
                         outputs.append(candidate_values)
@@ -717,11 +793,12 @@ try:
                 run_integration = st.button("Run method", type="primary", key="integration_run")
         if parsed is None:
             st.stop()
+        fn = make_function(expression)
         with result_col:
             with st.container(border=True):
                 st.subheader("Result")
                 if run_integration:
-                    fn = make_function(expression); n = int(n)
+                    n = int(n)
                     if method == "Midpoint": value, nodes = midpoint(fn, lo, hi, n)
                     elif method == "Trapezoidal": value, nodes = trapezoidal(fn, lo, hi, n)
                     elif method == "Simpson 1/3": value, nodes = simpson(fn, lo, hi, n)
@@ -730,14 +807,27 @@ try:
                     else: value, nodes = gaussian(fn, lo, hi, n)
                     st.subheader("Final Answer")
                     st.latex(rf"\int_{{{format_number(lo, DISPLAY_DIGITS)}}}^{{{format_number(hi, DISPLAY_DIGITS)}}} {sp.latex(parsed)}\,dx \approx {format_number(value, DISPLAY_DIGITS, precision_mode == 'Scientific')}")
-                    st.metric("Approximate integral", f"{value:.12g}"); plot_xy(np.linspace(lo, hi, 300), fn(np.linspace(lo, hi, 300)), "Integrand", scatter=(nodes, fn(nodes)))
+                    st.metric("Approximate integral", f"{value:.12g}")
+                    graph_x = np.linspace(lo, hi, 300)
+                    graph_y, invalid_count = evaluate_function_samples(fn, graph_x)
+                    graph_y, discontinuity_count = break_discontinuities(graph_y)
+                    plot_xy(graph_x, graph_y, "Integrand", scatter=(nodes, fn(nodes)))
+                    if invalid_count or discontinuity_count:
+                        st.warning("Some integrand samples could not be displayed; undefined regions are shown as gaps.")
                 else:
                     st.info("Choose an integration method and run it to see the result here.")
             if page == "Integration comparison":
                 rows = []
-                for label, compute in [("Midpoint", midpoint), ("Trapezoidal", trapezoidal), ("Simpson 1/3", simpson), ("Simpson 3/8", simpson_three_eighths), ("Gauss–Legendre", gaussian)]:
+                for label, compute in [
+                    ("Midpoint", midpoint),
+                    ("Trapezoidal", trapezoidal),
+                    ("Simpson 1/3", simpson),
+                    ("Simpson 3/8", simpson_three_eighths),
+                    ("Newton–Cotes", newton_cotes),
+                    ("Gauss–Legendre", gaussian),
+                ]:
                     try:
-                        output = compute(fn, lo, hi, n if label not in {"Simpson 1/3"} else (n if n % 2 == 0 else n + 1))[0]
+                        output = compute(fn, lo, hi, int(n))[0]
                         rows.append({"method": label, "estimate": output})
                     except ValueError as exc:
                         rows.append({"method": label, "estimate": str(exc)})
@@ -753,24 +843,32 @@ try:
                 if method_a == method_b:
                     raise ValueError("Choose two different integration methods.")
                 fn_compare = make_function(expression)
-                values = []
+                comparison_rows = []
+                estimates = []
                 for candidate in (method_a, method_b):
-                    if candidate == "Midpoint": estimate = midpoint(fn_compare, lo, hi, int(n))[0]
-                    elif candidate == "Trapezoidal": estimate = trapezoidal(fn_compare, lo, hi, int(n))[0]
-                    elif candidate == "Simpson 1/3": estimate = simpson(fn_compare, lo, hi, int(n if n % 2 == 0 else n + 1))[0]
-                    elif candidate == "Simpson 3/8": estimate = simpson_three_eighths(fn_compare, lo, hi, int(n))[0]
-                    elif candidate == "Newton–Cotes": estimate = newton_cotes(fn_compare, lo, hi, int(n))[0]
-                    else: estimate = gaussian(fn_compare, lo, hi, int(n))[0]
-                    values.append(estimate)
-                result_table([
-                    {"method": method_a, "estimate": values[0]},
-                    {"method": method_b, "estimate": values[1]},
-                    {"absolute difference": abs(values[0] - values[1])},
-                ])
-                st.metric("Relative difference (%)", f"{abs(values[0] - values[1]) / max(abs(values[0]), 1e-15) * 100:.6g}")
+                    try:
+                        if candidate == "Midpoint": estimate = midpoint(fn_compare, lo, hi, int(n))[0]
+                        elif candidate == "Trapezoidal": estimate = trapezoidal(fn_compare, lo, hi, int(n))[0]
+                        elif candidate == "Simpson 1/3": estimate = simpson(fn_compare, lo, hi, int(n))[0]
+                        elif candidate == "Simpson 3/8": estimate = simpson_three_eighths(fn_compare, lo, hi, int(n))[0]
+                        elif candidate == "Newton–Cotes": estimate = newton_cotes(fn_compare, lo, hi, int(n))[0]
+                        else: estimate = gaussian(fn_compare, lo, hi, int(n))[0]
+                        estimates.append((candidate, estimate))
+                        comparison_rows.append({"method": candidate, "estimate": estimate, "status": "Computed"})
+                    except ValueError as exc:
+                        comparison_rows.append({"method": candidate, "estimate": None, "status": str(exc)})
+                result_table(comparison_rows)
+                if len(estimates) == 2:
+                    difference = abs(estimates[0][1] - estimates[1][1])
+                    st.metric("Absolute difference", f"{difference:.6g}")
+                    st.metric(
+                        "Relative difference (%)",
+                        "undefined when both estimates are zero"
+                        if max(abs(estimates[0][1]), abs(estimates[1][1])) == 0
+                        else f"{difference / max(abs(estimates[0][1]), abs(estimates[1][1])) * 100:.6g}",
+                    )
 
     elif page == "Finite differences":
-        # The scheme selector preserves the exact stencil requested by the user.
         st.header(page)
         input_col, result_col = st.columns([1, 1.35], gap="large")
         with input_col:
@@ -779,7 +877,7 @@ try:
                 x, h = st.columns(2); point = x.number_input("Evaluation point — x*", value=1.0); step = h.number_input("Step size — h", value=1e-4, min_value=1e-12, format="%.1e")
                 scheme = st.selectbox(
                     "Finite-difference scheme",
-                    ["forward", "backward", "3-point forward", "3-point backward", "5-point central", "central", "second"],
+                    ["Forward Difference", "Central Second Derivative"],
                     key="difference_scheme",
                 )
                 run_difference = st.button("Run method", type="primary", key="difference_run")
@@ -789,30 +887,13 @@ try:
             with st.container(border=True):
                 st.subheader("Result")
                 if run_difference:
-                    value = finite_difference(make_function(expression), point, step, scheme)
+                    scheme_key = "forward" if scheme == "Forward Difference" else "second"
+                    value = finite_difference(make_function(expression), point, step, scheme_key)
                     st.subheader("Final Answer")
-                    derivative_label = r"f''" if scheme == "second" else r"f'"
+                    derivative_label = r"f''" if scheme_key == "second" else r"f'"
                     st.latex(rf"{derivative_label}({format_number(point, DISPLAY_DIGITS)}) \approx {format_number(value, DISPLAY_DIGITS, precision_mode == 'Scientific')}")
                 else:
                     st.info("Run the method to see the derivative here.")
-        if comparison_button("finite_difference"):
-            st.subheader("Compare differentiation schemes")
-            compare_a, compare_b = st.columns(2)
-            schemes = ["forward", "backward", "central", "second"]
-            scheme_a = compare_a.selectbox("Scheme 1", schemes, index=0, key="difference_compare_a")
-            scheme_b = compare_b.selectbox("Scheme 2", schemes, index=2, key="difference_compare_b")
-            if st.button("Compare differentiation results", type="primary", key="difference_compare_run"):
-                if scheme_a == scheme_b:
-                    raise ValueError("Choose two different differentiation schemes.")
-                fn_compare = make_function(expression)
-                value_a = finite_difference(fn_compare, point, step, scheme_a)
-                value_b = finite_difference(fn_compare, point, step, scheme_b)
-                result_table([
-                    {"scheme": scheme_a, "derivative": value_a},
-                    {"scheme": scheme_b, "derivative": value_b},
-                ])
-                st.metric("Absolute difference", f"{abs(value_a - value_b):.6g}")
-                st.metric("Relative difference (%)", f"{abs(value_a - value_b) / max(abs(value_a), 1e-15) * 100:.6g}")
     elif page in {"ODE solvers", "ODE comparison"}:
         # Fixed-step and adaptive solvers share the initial-value problem and output grid.
         st.header(page); expression, parsed = equation_editor("f(x, y)", "y - x^2 + 1", variables=("x", "y"), key=f"{page}_ode", examples=["y - x^2 + 1", "x + y", "y"])
@@ -820,46 +901,17 @@ try:
             st.stop()
         c1, c2 = st.columns(2)
         x0, y0 = c1.number_input("Initial independent variable — x₀", value=0.0), c2.number_input("Initial dependent variable — y₀", value=0.5); xend = c1.number_input("Final independent variable — xₙ", value=2.0); steps = c2.number_input("Number of fixed steps — n", min_value=1, value=20)
-        method = st.selectbox("ODE method", ["Euler", "Heun", "RK2", "RK4", "SciPy RK45"], key="ode_method")
+        method = st.selectbox("ODE method", ["RK2 Midpoint"], key="ode_method")
         if st.button("Run method", type="primary"):
             fn = make_function(expression, ("x", "y"))
-            if method == "SciPy RK45": x, y = solve_ode_scipy(fn, x0, y0, xend, int(steps))
-            else: x, y = solve_ode(fn, x0, y0, xend, int(steps), method)
+            x, y = solve_ode(fn, x0, y0, xend, int(steps), "RK2")
             st.subheader("Final Answer")
             st.latex(rf"y({format_number(x[-1], DISPLAY_DIGITS)}) \approx {format_number(y[-1], DISPLAY_DIGITS, precision_mode == 'Scientific')}")
             result_table([{"x": a, "y": b} for a, b in zip(x, y)]); plot_xy(x, y, f"{method} solution")
             if page == "ODE comparison":
-                compare = []
-                for candidate in ["Euler", "Heun", "RK2", "RK4"]:
-                    _, values = solve_ode(fn, x0, y0, xend, int(steps), candidate)
-                    compare.extend({"x": a, "y": b, "method": candidate} for a, b in zip(x, values))
-                st.line_chart(pd.DataFrame(compare).pivot(index="x", columns="method", values="y"))
+                st.info("Only RK2 Midpoint remains as a fixed-step ODE method.")
         if comparison_button("ode"):
-            st.subheader("Compare ODE solvers")
-            compare_a, compare_b = st.columns(2)
-            ode_methods = ["Euler", "Heun", "RK2", "RK4", "SciPy RK45"]
-            method_a = compare_a.selectbox("Solver 1", ode_methods, key="ode_compare_a")
-            method_b = compare_b.selectbox("Solver 2", ode_methods, index=1, key="ode_compare_b")
-            if st.button("Compare ODE results", type="primary", key="ode_compare_run"):
-                if method_a == method_b:
-                    raise ValueError("Choose two different ODE solvers.")
-                fn_compare = make_function(expression, ("x", "y"))
-                trajectories = []
-                for candidate in (method_a, method_b):
-                    if candidate == "SciPy RK45":
-                        x_values, y_values = solve_ode_scipy(fn_compare, x0, y0, xend, int(steps))
-                    else:
-                        x_values, y_values = solve_ode(fn_compare, x0, y0, xend, int(steps), candidate)
-                    trajectories.append((x_values, y_values))
-                difference = np.abs(trajectories[0][1] - trajectories[1][1])
-                result_table([
-                    {"solver": method_a, "final y": trajectories[0][1][-1]},
-                    {"solver": method_b, "final y": trajectories[1][1][-1]},
-                ])
-                st.metric("Maximum absolute difference", f"{np.max(difference):.6g}")
-                st.metric("Final relative difference (%)", f"{difference[-1] / max(abs(trajectories[0][1][-1]), 1e-15) * 100:.6g}")
-                plot_xy(trajectories[0][0], trajectories[0][1], f"{method_a} vs {method_b}",
-                        scatter=(trajectories[1][0], trajectories[1][1]))
+            st.info("ODE method comparison is unavailable because RK2 Midpoint is the only retained ODE solver.")
     elif page in {"Linear systems", "Factorizations", "Iterative solvers", "Condition number"}:
         # These pages reuse the same equation/matrix input and then apply distinct solvers.
         st.header(page)
@@ -893,6 +945,16 @@ try:
                 )
                 variables = system_variable_names(A.shape[1])
 
+            if A.shape[0] != A.shape[1]:
+                raise ValueError(
+                    f"Linear systems require a square coefficient matrix; A has "
+                    f"{A.shape[0]} rows and {A.shape[1]} columns."
+                )
+            if len(b) != A.shape[0]:
+                raise ValueError(
+                    f"Dimension mismatch: matrix A has {A.shape[0]} equation row(s), "
+                    f"but vector b has {len(b)} value(s). Enter one b value per row."
+                )
             st.markdown("#### Converted system: A x = b")
             st.caption(
                 "A = coefficient matrix, x = unknown values, and b = right-hand-side values."
@@ -917,11 +979,17 @@ try:
                 width="stretch",
             )
 
-            pivot = st.checkbox("Use partial pivoting", value=True, key="linear_system_pivot")
+            pivot_strategy = st.selectbox(
+                "Pivoting Strategy",
+                ["No Pivoting", "Partial Pivoting", "Complete Pivoting"],
+                index=1,
+                key="linear_system_pivot",
+            )
             if st.button("Solve system", type="primary", key="linear_system_solve"):
-                solution, upper, row_operations, back_substitution = gaussian_elimination_detailed(
-                    A, b, pivot, variables
+                report = gaussian_elimination_report(
+                    A, b, pivot_strategy, variables
                 )
+                solution = report["solution"]
                 st.subheader("Final Answer")
                 st.latex(r"\mathbf{x} = " + matrix_latex(solution.reshape(-1, 1), precision=DISPLAY_DIGITS))
                 st.dataframe(
@@ -931,23 +999,46 @@ try:
                 )
                 st.metric("Residual norm ||Ax - b||₂", f"{np.linalg.norm(A @ solution - b):.3e}")
                 with st.expander("Show elimination and back-substitution steps", expanded=True):
-                    st.markdown("**Forward elimination**")
-                    if row_operations:
-                        for operation in row_operations:
+                    st.markdown("**Selected pivots**")
+                    st.dataframe(pd.DataFrame([
+                        {
+                            "Pivot value": pivot["value"],
+                            "Selected position": pivot["position"],
+                            "Active pivot position": pivot["active_position"],
+                            "Variable order": ", ".join(pivot["variable_order"]),
+                        }
+                        for pivot in report["pivots"]
+                    ]), hide_index=True)
+                    st.markdown("**Row and column interchanges, then elimination multipliers**")
+                    if report["operations"]:
+                        for operation in report["operations"]:
                             st.write(operation)
                     else:
                         st.write("No row operations were needed.")
-                    st.markdown("**Upper-triangular augmented matrix [U | c]**")
+                    st.write("Final variable ordering:", report["variable_order"])
+                    st.write("Elimination multipliers:", report["multipliers"])
+                    for step_number, matrix in enumerate(report["intermediate_matrices"], start=1):
+                        variable_order = report["pivots"][step_number - 1]["variable_order"]
+                        st.markdown(f"**Updated augmented matrix after pivot {step_number}**")
+                        st.dataframe(
+                            pd.DataFrame(
+                                matrix,
+                                columns=[*variable_order, "b"],
+                                index=[f"Row {i + 1}" for i in range(len(matrix))],
+                            ),
+                            width="stretch",
+                        )
+                    st.markdown("**Final upper-triangular augmented matrix [U | c]**")
                     st.dataframe(
                         pd.DataFrame(
-                            upper,
-                            columns=[*variables, "b"],
-                            index=[f"Row {i + 1}" for i in range(len(upper))],
+                            report["matrix"],
+                            columns=[*report["variable_order"], "b"],
+                            index=[f"Row {i + 1}" for i in range(len(report["matrix"]))],
                         ),
                         width="stretch",
                     )
                     st.markdown("**Back substitution**")
-                    for step in back_substitution:
+                    for step in report["back_substitution"]:
                         st.write(step)
                     st.markdown("**Check in the original equations**")
                     for i, row in enumerate(A):
@@ -990,13 +1081,34 @@ try:
                 "2x + y = 5\nx + 3y = 6",
             )
             method = st.selectbox("Factorization", ["LU", "Cholesky"], key="factorization_method")
-            pivot = st.checkbox("Use partial pivoting", True, key="lu_partial_pivot") if method == "LU" else False
+            pivot_strategy = (
+                st.selectbox(
+                    "Pivoting Strategy",
+                    ["No Pivoting", "Partial Pivoting", "Complete Pivoting"],
+                    index=1,
+                    key="lu_pivot_strategy",
+                )
+                if method == "LU"
+                else None
+            )
             if st.button("Factor", type="primary"):
                 if method == "LU":
-                    P, L, U = lu_factor_pivoted(A, pivot)
-                    st.write("P", P); st.write("L", L); st.write("U", U)
-                    st.caption("With pivoting, P A = L U.")
-                    permuted_b, intermediate, solution = solve_lu_factors(P, L, U, b)
+                    if pivot_strategy == "Complete Pivoting":
+                        P, L, U, Q = lu_factor_complete(A)
+                        st.write("P", P); st.write("L", L); st.write("U", U); st.write("Q", Q)
+                        st.caption("Complete-pivot convention: P A Q = L U, with original solution x = Q z.")
+                        permuted_b, intermediate, z, solution = solve_lu_complete(P, L, U, Q, b)
+                        reconstruction_error = np.linalg.norm(P @ A @ Q - L @ U)
+                        st.metric("Factorization reconstruction error ||PAQ-LU||₂", f"{reconstruction_error:.3e}")
+                        st.write("Forward substitution: Ly = Pb =", intermediate)
+                        st.write("Back substitution: Uz =", z)
+                    else:
+                        P, L, U = lu_factor_pivoted(A, pivot_strategy)
+                        st.write("P", P); st.write("L", L); st.write("U", U)
+                        st.caption("Row-pivot convention: P A = L U.")
+                        permuted_b, intermediate, solution = solve_lu_factors(P, L, U, b)
+                        reconstruction_error = np.linalg.norm(P @ A - L @ U)
+                        st.metric("Factorization reconstruction error ||PA-LU||₂", f"{reconstruction_error:.3e}")
                 else:
                     L = cholesky(A)
                     st.write("L", L)
@@ -1121,46 +1233,8 @@ try:
                         columns=[f"Column {i + 1}" for i in range(factor.shape[1])],
                     )
                 st.dataframe(factor_frame, width="stretch")
-    elif page == "Optimization":
-        # SciPy's bounded scalar and multivariable optimizers are labeled separately.
-        st.header(page); mode = st.radio("Problem type", ["One-dimensional bounded", "Two-dimensional unconstrained"], horizontal=True)
-        expression, parsed = equation_editor(
-            "f(x)" if mode.startswith("One") else "f(x, y)",
-            "(x-2)^2 + 1" if mode.startswith("One") else "(x-2)^2 + (y+1)^2",
-            variables=("x",) if mode.startswith("One") else ("x", "y"),
-            key="optimization_objective",
-            examples=["(x-2)^2 + 1", "sin(x)^2 + x^2"] if mode.startswith("One") else ["(x-2)^2 + (y+1)^2", "x^2 + y^2"],
-        )
-        if parsed is None:
-            st.stop()
-        if mode.startswith("One"):
-            a, b = st.columns(2); lo, hi = a.number_input("Lower bound", value=-5.0), b.number_input("Upper bound", value=5.0)
-        else:
-            a, b = st.columns(2); x0, y0 = a.number_input("Initial x", value=0.0), b.number_input("Initial y", value=0.0)
-        if st.button("Optimize", type="primary"):
-            if mode.startswith("One"):
-                result = bounded_minimize(make_function(expression), lo, hi)
-                st.subheader("Final Answer")
-                st.latex(rf"x^* \approx {format_number(result.x, DISPLAY_DIGITS)}, \quad f(x^*) \approx {format_number(result.fun, DISPLAY_DIGITS)}")
-                st.metric("Optimum x", format_number(result.x, DISPLAY_DIGITS))
-                st.metric("Objective", format_number(result.fun, DISPLAY_DIGITS))
-                if result.success:
-                    st.success(result.message)
-                else:
-                    st.warning(result.message)
-                grid = np.linspace(lo, hi, 300); plot_xy(grid, make_function(expression)(grid), "Objective function")
-            else:
-                result = multivariable_minimize(make_multivariable_function(expression), [x0, y0])
-                st.subheader("Final Answer")
-                st.latex(rf"(x^*,y^*) \approx ({format_number(result.x[0], DISPLAY_DIGITS)}, {format_number(result.x[1], DISPLAY_DIGITS)}), \quad f^* \approx {format_number(result.fun, DISPLAY_DIGITS)}")
-                st.write("Optimum", [format_number(value, DISPLAY_DIGITS) for value in result.x])
-                st.metric("Objective", format_number(result.fun, DISPLAY_DIGITS))
-                if result.success:
-                    st.success(result.message)
-                else:
-                    st.warning(result.message)
     elif page == "Eigenvalues":
-        # Eigenvalue methods return estimates and vectors; the direct solver returns all pairs.
+        # Retained eigenvalue implementation is the direct NumPy eigensolver.
         st.header(page)
         st.caption("Enter a square numeric matrix A. Rows and columns represent the same vector components.")
         A = matrix_editor(
@@ -1170,37 +1244,14 @@ try:
                 columns=["Component 1", "Component 2"],
             ),
         )
-        method = st.selectbox("Eigenvalue method", ["Power iteration", "Inverse power iteration", "NumPy eigensolver"], key="eigenvalue_method")
-        shift = st.number_input("Shift", value=0.0) if method == "Inverse power iteration" else 0.0
+        method = st.selectbox("Eigenvalue method", ["Direct eigenvalue and eigenvector computation"], key="eigenvalue_method")
         if st.button("Compute", type="primary"):
-            if method == "Power iteration":
-                value, vector, history, converged = power_iteration(A)
-                st.subheader("Final Answer")
-                st.latex(rf"\lambda \approx {format_number(value, DISPLAY_DIGITS)}, \quad v \approx " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
-                st.metric("Dominant eigenvalue", f"{value:.10g}")
-                st.write("Eigenvector", vector)
-                result_table(history)
-                if converged:
-                    st.success("Converged")
-                else:
-                    st.warning("Not converged")
-            elif method == "Inverse power iteration":
-                value, vector, history, converged = inverse_power_iteration(A, shift=shift)
-                st.subheader("Final Answer")
-                st.latex(rf"\lambda \approx {format_number(value, DISPLAY_DIGITS)} \ \text{{near shift }}\sigma={format_number(shift, DISPLAY_DIGITS)}")
-                st.metric("Eigenvalue near shift", f"{value:.10g}")
-                st.write("Eigenvector", vector)
-                result_table(history)
-                if converged:
-                    st.success("Converged")
-                else:
-                    st.warning("Not converged")
-            else:
-                values, vectors = eig(A)
-                st.subheader("Final Answer")
-                for i, (value, vector) in enumerate(zip(values, vectors.T), start=1):
-                    st.latex(rf"\lambda_{i} = {value}, \quad v_{i} = " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
-                st.write("Eigenvalues", values); st.write("Eigenvectors", vectors)
+            values, vectors = eig(A)
+            st.subheader("Final Answer")
+            for i, (value, vector) in enumerate(zip(values, vectors.T), start=1):
+                st.latex(rf"\lambda_{i} = {value}, \quad v_{i} = " + matrix_latex(vector.reshape(-1, 1), precision=DISPLAY_DIGITS))
+            st.write("Eigenvalues", values)
+            st.write("Eigenvectors", vectors)
     elif page == "Computer arithmetic":
         # Decimal arithmetic acts as the reference for the selected binary float precision.
         st.header(page)
@@ -1255,6 +1306,6 @@ try:
         st.header(page); value = st.number_input("Decimal value", value=1.0); precision = st.selectbox("Floating-point precision", ["single", "double"], key="ieee_precision")
         if st.button("Inspect", type="primary"):
             data = ieee754(value, precision); st.json(data)
-except (ValueError, ExpressionError, FloatingPointError) as exc:
+except (ValueError, TypeError, OverflowError, FloatingPointError, ZeroDivisionError, np.linalg.LinAlgError) as exc:
     # Expected invalid input and numerical domain errors are shown in the page UI.
     show_error(exc)

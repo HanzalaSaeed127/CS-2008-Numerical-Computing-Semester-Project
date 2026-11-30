@@ -23,7 +23,9 @@ def equation_editor(label, default, variables=("x",), key="equation", examples=N
     try:
         parsed = parse_expression(expression, variables)
     except ExpressionError as exc:
-        st.error(f"Invalid expression: {exc}")
+        st.error("Error: Invalid mathematical expression")
+        st.caption(f"Cause: {exc}")
+        st.info("How to correct it: Use a supported real-valued expression, supported variables, and balanced parentheses.")
         return expression, None
     st.success("Valid expression")
     st.latex(f"{label.split('(')[0].strip()} = {__import__('sympy').latex(parsed)}")

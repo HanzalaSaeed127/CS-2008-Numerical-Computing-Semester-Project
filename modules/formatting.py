@@ -45,9 +45,11 @@ def final_answer_latex(quantity, value, precision=8, scientific=False):
 
 def polynomial_latex(coefficients, variable="x", precision=8):
     """Render NumPy's descending-power coefficients as a human-readable polynomial."""
-    coeffs = np.asarray(coefficients, dtype=float).ravel()[::-1]
+    coeffs = np.asarray(coefficients, dtype=float).ravel()
     terms = []
-    for power, coefficient in enumerate(coeffs):
+    degree = len(coeffs) - 1
+    for index, coefficient in enumerate(coeffs):
+        power = degree - index
         if abs(coefficient) < 10 ** (-precision):
             continue
         magnitude = format_number(abs(coefficient), precision)

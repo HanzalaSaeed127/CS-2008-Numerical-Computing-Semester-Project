@@ -4,8 +4,12 @@ import numpy as np
 
 def least_squares(A, b):
     """Solve the over/underdetermined least-squares problem with NumPy's stable solver."""
-    A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
-    if A.ndim != 2 or b.shape != (A.shape[0],): raise ValueError("A and b dimensions do not match.")
+    try:
+        A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("A and b must contain numeric matrix and vector values.") from exc
+    if A.ndim != 2 or b.shape != (A.shape[0],):
+        raise ValueError("A must be a matrix and b must contain one value per row of A.")
     if not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)) or not np.all(np.isfinite(b)):
         raise ValueError("A and b must contain only finite numbers.")
     x, residuals, rank, singular = np.linalg.lstsq(A, b, rcond=None)
@@ -14,11 +18,16 @@ def least_squares(A, b):
 
 def solve_least_squares(A, b, method="Least squares"):
     """Solve Ax≈b by the selected approach and return coefficients, rank, and factors."""
-    A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
+    try:
+        A, b = np.asarray(A, dtype=float), np.asarray(b, dtype=float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("A and b must contain numeric matrix and vector values.") from exc
     if A.ndim != 2 or b.shape != (A.shape[0],):
         raise ValueError("A must be a matrix and b must contain one value per row of A.")
     if not A.shape[0] or not A.shape[1]:
         raise ValueError("Enter a matrix with at least one row and one column.")
+    if not np.all(np.isfinite(A)) or not np.all(np.isfinite(b)):
+        raise ValueError("A and b must contain only finite numbers.")
 
     if method == "Least squares":
         x, _, rank, _ = least_squares(A, b)
@@ -54,22 +63,35 @@ def solve_least_squares(A, b, method="Least squares"):
 
 def gram_schmidt(A):
     """Build an orthonormal column basis and upper-triangular R by classical projection."""
-    A = np.asarray(A, dtype=float); Q = np.zeros_like(A); R = np.zeros((A.shape[1], A.shape[1]))
+    A = np.asarray(A, dtype=float)
+    if A.ndim != 2 or not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)):
+        raise ValueError("Gram–Schmidt requires a non-empty finite matrix.")
+    Q = np.zeros_like(A); R = np.zeros((A.shape[1], A.shape[1]))
     for j in range(A.shape[1]):
         v = A[:, j].copy()
         for i in range(j): R[i, j] = Q[:, i] @ v; v -= R[i, j] * Q[:, i]
         R[j, j] = np.linalg.norm(v)
-        if R[j, j] < 1e-14: raise ValueError("Columns are linearly dependent.")
+        threshold = np.finfo(float).eps * max(A.shape) * np.linalg.norm(A[:, j])
+        if R[j, j] <= threshold: raise ValueError(f"Column {j + 1} is linearly dependent on earlier columns.")
         Q[:, j] = v / R[j, j]
     return Q, R
 
 
 def qr(A):
     """Return reduced QR factors, preserving dimensions for rectangular matrices."""
-    return np.linalg.qr(np.asarray(A, dtype=float), mode="reduced")
+    A = np.asarray(A, dtype=float)
+    if A.ndim != 2 or not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)):
+        raise ValueError("QR factorization requires a non-empty finite matrix.")
+    return np.linalg.qr(A, mode="reduced")
 
 
 def svd(A):
     """Return compact SVD factors U, singular values, and V-transpose."""
-    return np.linalg.svd(np.asarray(A, dtype=float), full_matrices=False)
+    A = np.asarray(A, dtype=float)
+    if A.ndim != 2 or not A.shape[0] or not A.shape[1] or not np.all(np.isfinite(A)):
+        raise ValueError("SVD requires a non-empty finite matrix.")
+    try:
+        return np.linalg.svd(A, full_matrices=False)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError(f"SVD did not converge for the entered matrix: {exc}") from exc
 
