@@ -212,7 +212,7 @@ def plot_xy(x, y, title, xlabel="x", ylabel="y", scatter=None):
     """Render a shared interactive plot, optionally overlaying input or comparison points."""
     x, y = np.asarray(x), np.asarray(y)
     figure = themed_plot(x, y, title, xlabel, ylabel, scatter)
-    st.plotly_chart(figure, width="stretch", theme=None, config={"displaylogo": False})
+    st.plotly_chart(figure, width="stretch", theme="streamlit", config={"displaylogo": False})
 
 def root_convergence_plot(histories):
     """Compare iteration histories while retaining each method's own error metric."""
@@ -339,7 +339,7 @@ def render_root_comparison():
             result_table(results)
             st.plotly_chart(
                 root_convergence_plot(histories),
-                width="stretch", theme=None, config={"displaylogo": False},
+                width="stretch", theme="streamlit", config={"displaylogo": False},
             )
             st.caption("Each line shows how the method's error changes over its iterations. Lower values indicate a closer approximation.")
 
@@ -444,7 +444,7 @@ try:
                     grid, values, "Function plot",
                     x_range=(lo, hi), y_range=None if auto_y else (y_min, y_max),
                     animation_duration_ms=1000,
-                ), width="stretch", theme=None, config={"displaylogo": False})
+                ), width="stretch", theme="streamlit", config={"displaylogo": False})
                 skipped = invalid_count + discontinuity_count
                 if skipped:
                     st.warning(
@@ -500,7 +500,7 @@ try:
             result_table(results)
             st.info("Relative error is measured against the reference root you entered.")
             st.plotly_chart(root_convergence_plot(histories),
-                            width="stretch", theme=None, config={"displaylogo": False})
+                            width="stretch", theme="streamlit", config={"displaylogo": False})
             st.caption("Each line shows how the method's error changes over its iterations. Lower values indicate a closer approximation.")
         explanation("Method comparison", "Use the same equation and interval for both methods. Enter a known root if you want to compare the errors.")
 

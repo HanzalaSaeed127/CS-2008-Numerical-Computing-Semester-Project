@@ -92,8 +92,8 @@ def test_every_retained_streamlit_route_runs_without_uncaught_errors():
         assert not app.exception, f"{page} calculation raised: {[item.message for item in app.exception]}"
 
 
-def test_graph_page_displays_invalid_regions_as_gaps_without_streamlit_theme_override():
-    """Verify Plotly UI output appears immediately and warns when masking a pole."""
+def test_graph_page_uses_configured_theme_and_displays_invalid_regions_as_gaps():
+    """Verify the configured chart theme, immediate Plotly output, and invalid-sample warning."""
     app = AppTest.from_file(_APP_PATH, default_timeout=20)
     app.session_state["selected_page"] = "Graph Setting"
     app.session_state["selected_section"] = "Root finding"
@@ -104,7 +104,7 @@ def test_graph_page_displays_invalid_regions_as_gaps_without_streamlit_theme_ove
     assert not app.exception
     charts = app.get("plotly_chart")
     assert len(charts) == 1
-    assert charts[0].proto.theme == ""
+    assert charts[0].proto.theme == "streamlit"
     warnings = [item.value for item in app.warning]
     assert any("masked sample" in warning for warning in warnings)
     spec = json.loads(charts[0].proto.spec)
