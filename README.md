@@ -106,3 +106,4 @@ Project Folders
 2. app.py is the main app.
 3. ui contains reusable interface components.
 4. tests contains numerical, graph/animation, and Streamlit route tests.
+5. .streamlit/config.toml keeps the hosted Streamlit theme aligned with the graph palette.

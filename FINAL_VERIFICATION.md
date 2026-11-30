@@ -28,6 +28,8 @@ focused UI assertions.
   `PAQ = LU`.
 - Undefined plot samples remain visible as gaps; likely vertical asymptotes are
   broken, and the complete curve is present before animation.
+- `.streamlit/config.toml` sets the dark Streamlit palette to match the graph
+  colors, including in the hosted app.
 - The retained calculator catalog has **45 selectable calculation
   configurations**, excluding graph settings and comparison views.
 - Removed optimization and deprecated ODE/eigenvalue choices are absent from
